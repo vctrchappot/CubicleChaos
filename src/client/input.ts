@@ -33,6 +33,10 @@ export class Input {
   onUnlock: () => void = () => {};
   onClick: () => void = () => {};
   onEmote: (index: number) => void = () => {};
+  /** Right click or F, for whoever has nobody to shove any more. */
+  onShove: () => void = () => {};
+  /** Number keys 1 to 3. Returns true when they were used for something else, such as a vote. */
+  onNumber: (index: number) => boolean = () => false;
   enabled = false;
   private held = 0;
   private latched = 0;
@@ -48,9 +52,14 @@ export class Input {
         this.scoreboard = true;
         return;
       }
+      if (/^Digit[123]$/.test(e.code) && !e.repeat && this.onNumber(Number(e.code.slice(5)) - 1)) {
+        e.preventDefault();
+        return;
+      }
       if (!this.locked) return;
       e.preventDefault();
       if (e.repeat) return;
+      if (e.code === 'KeyF') this.onShove();
       if (e.code === 'Digit1') this.slot = 0;
       else if (e.code === 'Digit2') this.slot = 1;
       else if (e.code === 'KeyQ') this.slot = 1 - this.slot;
@@ -76,6 +85,7 @@ export class Input {
       this.held |= bit;
       this.latched |= bit;
       if (e.button === 0) this.onClick();
+      else if (e.button === 2) this.onShove();
     });
     window.addEventListener('mouseup', (e) => {
       if (e.button === 0) this.held &= ~Button.Fire;

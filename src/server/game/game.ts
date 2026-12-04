@@ -1,6 +1,7 @@
 import type { Balance } from '../../shared/balance.ts';
 import { GADGET_IDS } from '../../shared/content.ts';
 import type { PropType } from '../../shared/content.ts';
+import type { PropSpawn } from '../../shared/maps/types.ts';
 import { EVENT_IDS, movementFor } from '../../shared/events.ts';
 import type { EventId } from '../../shared/events.ts';
 import { MAPS, MAP_RANDOM, MAP_ROTATE, createCollisionWorld, getMap, insideMap } from '../../shared/maps/index.ts';
@@ -11,22 +12,25 @@ import type { AirlockState } from './airlock.ts';
 import { Button, createMoveState, heightOf, stepMovement } from '../../shared/movement.ts';
 import type { SoftObstacle, StickyZone } from '../../shared/movement.ts';
 import { effectMovement } from '../../shared/powerups.ts';
-import { EMOTES, PlayerFlag, SNAPSHOT_EVERY, TICK } from '../../shared/protocol.ts';
+import { EMOTES, PlayerFlag, ROUND_TIME, SNAPSHOT_EVERY, TICK } from '../../shared/protocol.ts';
 import type {
-  BombSnap, GameEvent, InputCmd, ItemSnap, Loadout, MatchSettings, MatchSnap, MugSnap, Phase, PlayerSnap, PropSnap, SelfState, Snapshot, Team, ZoneSnap,
+  BombSnap, GameEvent, InputCmd, ItemSnap, Loadout, MatchSettings, MatchSnap, ModeId, MugSnap, Phase, PlayerSnap, PropSnap, RoundChoice, SelfState, Snapshot, Team, ZoneSnap,
 } from '../../shared/protocol.ts';
 import type { CollisionWorld } from '../../shared/world.ts';
 import { think } from './bots.ts';
 import type { BotBrain } from './bots.ts';
 import { applyHit, knockOut, removeRagdoll, updateRagdoll, wriggle } from './combat.ts';
+import { updateCrane } from './crane.ts';
 import { GADGET_BEHAVIOURS } from './gadgets/index.ts';
 import { dropCarried, updateCarried, updateHands } from './hands.ts';
-import { spawnItem, updateItems, updateReel } from './items.ts';
+import { limitItems, spawnItem, updateItems, updateReel } from './items.ts';
 import { MODES } from './modes/index.ts';
 import type { GameMode } from './modes/index.ts';
+import type { BallState } from './modes/ball.ts';
 import type { Chair } from './modes/chair.ts';
 import type { Deadline } from './modes/deadline.ts';
 import type { Mug } from './modes/mug.ts';
+import { suggest, tally } from './party.ts';
 import { Physics } from './physics.ts';
 import { activeEffect, assistAim, effectTuning, updateBoxes, updatePower } from './powerups.ts';
 import { breakGlass, breakGlassAhead, pushPropsWithPlayers, resetProp, updateProps } from './props.ts';
@@ -61,7 +65,8 @@ export class Game {
   movement: Balance['movement'];
   event: EventId | null = null;
   private bananaTimer = 0;
-  readonly mode: GameMode;
+  /** Fixed for a custom match, changes from round to round in the party playlist. */
+  mode: GameMode;
   readonly random: () => number;
 
   time = 0;
@@ -83,6 +88,16 @@ export class Game {
   chair: Chair | null = null;
   /** Deadline mode only. */
   deadline: Deadline | null = null;
+  /** Büroball only. */
+  ball: BallState | null = null;
+  /** When the crane load last caught somebody. */
+  readonly craneHits = new Map<number, number>();
+  /** Party only: the open vote for the next round and who picked what. */
+  vote: { options: RoundChoice[]; picks: Map<number, number> } | null = null;
+  /** Party only: what the next round will be. */
+  private upcoming: RoundChoice | null = null;
+  /** Party only: the modes already played. */
+  private readonly played: ModeId[] = [];
   /** Only on arenas with doors to the outside. */
   airlock: AirlockState | null = null;
   /** Whether anybody was knocked out in this round yet. */
@@ -104,11 +119,22 @@ export class Game {
     this.balance = balance;
     this.settings = settings;
     this.movement = balance.movement;
-    this.mode = MODES[settings.mode];
     this.random = makeRandom(seed);
+    if (this.party) {
+      // The first round is a surprise, everything after it is voted on.
+      this.upcoming = suggest(this.random, [], '')[0]!;
+      this.mode = MODES[this.upcoming.mode];
+      this.loadMap(getMap(this.upcoming.mapId));
+      return;
+    }
+    this.mode = MODES[settings.mode];
     const ids = Object.keys(MAPS);
     const anyMap = settings.mapId === MAP_RANDOM || settings.mapId === MAP_ROTATE;
     this.loadMap(getMap(anyMap ? ids[Math.floor(this.random() * ids.length)]! : settings.mapId));
+  }
+
+  get party(): boolean {
+    return this.settings.kind === 'party';
   }
 
   /** Builds the world for an arena, replacing the previous one. */
@@ -127,18 +153,35 @@ export class Game {
       p.bot.path = [];
       p.bot.repath = 0;
     }
-    this.map.props.forEach((spawn, index) => {
-      const type = spawn.type as PropType;
-      const params = this.balance.props[type];
-      const { body, collider } = this.physics.createProp(type, params, spawn, spawn.yaw);
-      const prop: Prop = {
-        id: index + 1, type, spawn, body, collider, mass: params.mass, held: 0, owner: 0, ownerTime: -100,
-        hitTimes: new Map(), prevVel: v3(), gone: 0, spent: false, fuse: 0,
-      };
-      this.props.set(prop.id, prop);
-    });
+    this.map.props.forEach((spawn, index) => this.createProp(index + 1, spawn));
     this.coffee = this.map.coffee.map(() => 0);
     this.boxes = this.map.mystery.map(() => 0);
+  }
+
+  private createProp(id: number, spawn: PropSpawn): Prop {
+    const type = spawn.type as PropType;
+    const params = this.balance.props[type];
+    const { body, collider } = this.physics.createProp(type, params, spawn, spawn.yaw);
+    const prop: Prop = {
+      id, type, spawn, body, collider, mass: params.mass, held: 0, owner: 0, ownerTime: -100,
+      hitTimes: new Map(), prevVel: v3(), gone: 0, spent: false, fuse: 0,
+    };
+    this.props.set(id, prop);
+    return prop;
+  }
+
+  /** Something a mode brings along for one round, on top of the furniture. */
+  addProp(type: PropType, at: { x: number; y: number; z: number }): Prop {
+    return this.createProp(Math.max(this.map.props.length, ...this.props.keys()) + 1, { type, ...at, yaw: 0 });
+  }
+
+  private removeAddedProps(): void {
+    for (const prop of [...this.props.values()]) {
+      if (prop.id <= this.map.props.length) continue;
+      this.physics.remove(prop.body);
+      this.props.delete(prop.id);
+      this.changedProps.delete(prop.id);
+    }
   }
 
   dispose(): void {
@@ -159,6 +202,28 @@ export class Game {
   private pickTeam(wish: Team): Team {
     if (!this.mode.teams) return -1;
     if (wish >= 0) return wish;
+    return this.smallerTeam();
+  }
+
+  /** Wishes are seated first, so that everyone else can even out the sides. */
+  private seatTeams(): void {
+    const all = [...this.players.values()];
+    for (const p of all) p.team = -1;
+    if (!this.mode.teams) return;
+    // A new mix every time for those who do not care.
+    const order = all.map((p) => ({ p, key: (p.wish < 0 ? 1 : 0) + this.random() })).sort((a, b) => a.key - b.key);
+    for (const { p } of order) p.team = this.pickTeam(p.wish);
+    this.fillBothSides();
+  }
+
+  /** Everybody wanting the same side would leave nobody to play against. */
+  private fillBothSides(): void {
+    const all = [...this.players.values()];
+    if (!this.mode.teams || all.length < 2 || !all.every((p) => p.team === all[0]!.team)) return;
+    all.at(-1)!.team = all[0]!.team === 0 ? 1 : 0;
+  }
+
+  private smallerTeam(): Team {
     const size = (team: Team) => [...this.players.values()].filter((p) => p.team === team).length;
     const difference = size(0) - size(1);
     if (difference !== 0) return difference < 0 ? 0 : 1;
@@ -167,7 +232,7 @@ export class Game {
 
   addPlayer(id: number, name: string, loadout: Loadout, bot: BotBrain | null = null, wish: Team = -1): Player {
     const player: Player = {
-      team: this.pickTeam(wish),
+      team: this.pickTeam(wish), wish, hauntCd: 0,
       id, name, bot, active: true, loadout, pendingLoadout: loadout,
       move: createMoveState(0, 1, 0), yaw: 0, pitch: 0, slot: 0, nerves: this.balance.combat.maxNerves,
       alive: false, ragdoll: null, immunity: 0, protection: 0, lastHit: null, lastDamage: -100,
@@ -306,14 +371,34 @@ export class Game {
     for (const p of this.players.values()) p.stats = { score: 0, roundScore: 0, kos: 0, deaths: 0, wins: 0 };
     this.teamTotal = [0, 0];
     this.teamWins = [0, 0];
+    this.fillBothSides();
     this.startRound();
+  }
+
+  /** Switches to the next entry of the playlist. */
+  private applyChoice(choice: RoundChoice): void {
+    this.removeAddedProps();
+    if (this.map.id !== choice.mapId) this.loadMap(getMap(choice.mapId));
+    this.mode = MODES[choice.mode];
+    this.played.push(choice.mode);
+    this.teamTotal = [0, 0];
+    this.teamWins = [0, 0];
+    this.seatTeams();
+  }
+
+  private roundTime(): number {
+    return this.party ? ROUND_TIME[this.mode.id] : this.settings.roundTime;
+  }
+
+  totalRounds(): number {
+    return this.party ? this.settings.partyRounds : this.mode.totalRounds(this.settings);
   }
 
   private startRound(): void {
     this.round++;
     this.phase = 'countdown';
     this.phaseTimer = this.balance.match.countdown;
-    this.timeLeft = this.settings.roundTime;
+    this.vote = null;
     this.suddenDeath = false;
     this.knockbackBonus = 0;
     this.winners = [];
@@ -328,8 +413,15 @@ export class Game {
       p.alive = false;
     }
     const ids = Object.keys(MAPS);
-    if (this.settings.mapId === MAP_ROTATE && this.round > 1) this.loadMap(getMap(ids[(ids.indexOf(this.map.id) + 1) % ids.length]!));
+    if (this.party) this.applyChoice(this.upcoming!);
+    else {
+      this.removeAddedProps();
+      if (this.settings.mapId === MAP_ROTATE && this.round > 1) this.loadMap(getMap(ids[(ids.indexOf(this.map.id) + 1) % ids.length]!));
+    }
+    this.timeLeft = this.roundTime();
     this.chooseEvent();
+    this.mug = this.chair = this.deadline = this.ball = null;
+    this.craneHits.clear();
     this.mode.reset?.(this);
     this.airlock = createAirlock(this);
     for (const id of this.world.broken) this.physics.setGlass(id, true);
@@ -434,12 +526,18 @@ export class Game {
     }
     if (this.phase === 'roundEnd') {
       this.phaseTimer -= dt;
+      if (this.vote) this.hurryVote();
       if (this.phaseTimer > 0) return;
-      if (this.mode.isMatchOver(this)) {
+      if (this.party ? this.round >= this.settings.partyRounds : this.mode.isMatchOver(this)) {
         this.phase = 'matchEnd';
         this.phaseTimer = this.balance.match.matchEndTime;
-        this.winners = this.mode.matchWinners(this).map((p) => p.id);
+        this.winners = (this.party ? this.partyWinners() : this.mode.matchWinners(this)).map((p) => p.id);
+      } else if (this.party && !this.vote) {
+        // The scoreboard has had its time, now everybody picks what comes next.
+        this.vote = { options: suggest(this.random, this.played, this.map.id), picks: new Map() };
+        this.phaseTimer = this.balance.party.voteTime;
       } else {
+        if (this.vote) this.upcoming = this.vote.options[tally(this.random, this.voteCounts())]!;
         this.startRound();
       }
       return;
@@ -448,6 +546,60 @@ export class Game {
       this.phaseTimer -= dt;
       if (this.phaseTimer <= 0) this.phase = 'lobby';
     }
+  }
+
+  // ---------------------------------------------------------------- party
+
+  /** Round wins count first, points break the tie. */
+  private partyWinners(): Player[] {
+    const rank = (p: Player) => p.stats.wins * 100000 + p.stats.score;
+    const players = [...this.players.values()].filter((p) => p.stats.wins > 0);
+    const top = Math.max(0, ...players.map(rank));
+    return players.filter((p) => rank(p) === top);
+  }
+
+  castVote(id: number, option: number): void {
+    const p = this.players.get(id);
+    if (!p || p.bot || !this.vote || !Number.isInteger(option) || !this.vote.options[option]) return;
+    this.vote.picks.set(id, option);
+  }
+
+  private voteCounts(): number[] {
+    const counts = this.vote!.options.map(() => 0);
+    // Whoever has left in the meantime no longer has a say.
+    for (const [id, option] of this.vote!.picks) if (this.players.get(id)?.active) counts[option]!++;
+    return counts;
+  }
+
+  /** No need to wait once every human has decided. */
+  private hurryVote(): void {
+    const humans = [...this.players.values()].filter((p) => !p.bot && p.active);
+    if (humans.length && humans.every((p) => this.vote!.picks.has(p.id))) this.phaseTimer = Math.min(this.phaseTimer, 1.2);
+  }
+
+  // ---------------------------------------------------------------- poltergeist
+
+  /** Whoever is out for the rest of the round may still drop a banana now and then. */
+  isPoltergeist(p: Player): boolean {
+    return this.phase === 'playing' && !this.mode.respawns && p.active && !p.alive;
+  }
+
+  haunt(id: number, targetId: number): void {
+    const p = this.players.get(id);
+    const target = this.players.get(targetId);
+    if (!p || !target || !this.isPoltergeist(p) || p.hauntCd > 0 || !targetable(target)) return;
+    const cfg = this.balance.haunt;
+    const head = playerCenter(target);
+    const v = playerVelocity(target);
+    // A little ahead of them, and below whatever hangs overhead.
+    const above = this.world.raycast(head, v3(0, 1, 0), 2.8);
+    const lift = above ? Math.max(0.2, above.t - 0.25) : 2.4;
+    let pos = v3(head.x + v.x * 0.45, head.y + lift, head.z + v.z * 0.45);
+    if (this.world.raycast(v3(head.x, pos.y, head.z), v3(v.x, 0, v.z), Math.hypot(v.x, v.z) * 0.45)) pos = v3(head.x, pos.y, head.z);
+    spawnItem(this, 'banana', id, pos, v3(), cfg.life);
+    limitItems(this, 'banana', id, 2);
+    p.hauntCd = cfg.cooldown;
+    this.emit({ k: 'haunt', id, pos: v3(round(pos.x, 2), round(pos.y, 2), round(pos.z, 2)) });
   }
 
   // ---------------------------------------------------------------- simulation
@@ -581,6 +733,8 @@ export class Game {
   private updateTimers(p: Player, dt: number): void {
     const c = this.balance.combat;
     p.immunity = Math.max(0, p.immunity - dt);
+    // The first banana takes a moment after being knocked out.
+    p.hauntCd = p.alive ? this.balance.haunt.delay : Math.max(0, p.hauntCd - dt);
     if (p.emote && ((p.emote.left -= dt) <= 0 || !p.alive || p.ragdoll)) p.emote = null;
     p.protection = Math.max(0, p.protection - dt);
     updatePower(this, p, dt);
@@ -709,6 +863,7 @@ export class Game {
     this.updateCoffee(dt);
     updateBoxes(this, dt);
     updateAirlock(this, dt);
+    updateCrane(this);
     if (this.phase === 'playing') this.mode.update?.(this, dt);
 
     for (const p of this.players.values()) {
@@ -742,8 +897,10 @@ export class Game {
     const timeLeft = this.phase === 'playing' ? Math.max(0, this.timeLeft) : Math.max(0, this.phaseTimer);
     return {
       phase: this.phase, mode: this.mode.id, timeLeft: round(timeLeft, 1), round: this.round,
-      totalRounds: this.mode.totalRounds(this.settings), suddenDeath: this.suddenDeath, winners: this.winners, event: this.event,
+      totalRounds: this.totalRounds(), suddenDeath: this.suddenDeath, winners: this.winners, event: this.event,
       ...(this.mode.teams && { teams: { score: this.teamScore, wins: this.teamWins } }),
+      ...(this.party && { party: true }),
+      ...(this.vote && { vote: { options: this.vote.options, counts: this.voteCounts(), left: round(Math.max(0, this.phaseTimer), 1) } }),
     };
   }
 
@@ -793,6 +950,7 @@ export class Game {
       charge: round(p.charge, 2),
       respawnIn: !p.alive && this.mode.respawns && this.phase === 'playing' ? round(Math.max(0, p.respawnTimer), 1) : -1,
       protected: p.protection > 0,
+      haunt: this.isPoltergeist(p) ? round(p.hauntCd, 1) : -1,
       power: power
         ? { id: activeEffect(p), left: round(Math.max(0, power.left), 1), total: power.total }
         : null,
@@ -825,7 +983,7 @@ export class Game {
       : null;
     const d = this.deadline;
     const bomb: BombSnap | null = d ? { holder: d.holder, left: round(Math.max(0, d.holder ? d.left : d.pause), 1) } : null;
-    return { players, props, items, coffee, boxes, mug, zone, bomb, airlock: airlockSnap(this), match: this.matchState(), events };
+    return { players, props, items, coffee, boxes, mug, zone, bomb, airlock: airlockSnap(this), ball: this.ball?.prop ?? 0, match: this.matchState(), events };
   }
 
   shouldSnapshot(): boolean {

@@ -5,24 +5,30 @@ import type { V3 } from './math.ts';
 import type { MoveState } from './movement.ts';
 import type { EffectId } from './powerups.ts';
 
-export const PROTOCOL_VERSION = 6;
+export const PROTOCOL_VERSION = 7;
 export const TICK_RATE = 60;
 export const TICK = 1 / TICK_RATE;
 /** Snapshots are sent every n-th simulation tick. */
 export const SNAPSHOT_EVERY = 2;
 export const MAX_PLAYERS = 12;
 
-export const MODE_IDS = ['ffa', 'lms', 'teams', 'mug', 'chair', 'deadline'] as const;
+export const MODE_IDS = ['ffa', 'lms', 'teams', 'mug', 'chair', 'deadline', 'ball'] as const;
 export type ModeId = (typeof MODE_IDS)[number];
 export const MODE_NAMES: Record<ModeId, string> = {
-  ffa: 'Free for All', lms: 'Last Man Standing', teams: 'Abteilungskampf', mug: 'Goldene Tasse', chair: 'Chefsessel', deadline: 'Deadline',
+  ffa: 'Free for All', lms: 'Last Man Standing', teams: 'Abteilungskampf', mug: 'Goldene Tasse', chair: 'Chefsessel', deadline: 'Deadline', ball: 'Büroball',
 };
+/** Each mode has its own sensible round length. */
+export const ROUND_TIME: Record<ModeId, number> = { ffa: 80, lms: 60, teams: 90, mug: 90, chair: 100, deadline: 90, ball: 120 };
 /** 0 or 1 in team mode, -1 for none (or "surprise me" as a choice). */
 export type Team = -1 | 0 | 1;
 export type Phase = 'lobby' | 'countdown' | 'playing' | 'roundEnd' | 'matchEnd';
 export type Loadout = [GadgetId, GadgetId];
 
 export interface MatchSettings {
+  /** 'party' picks modes and arenas by itself; 'custom' uses the settings below. */
+  kind: 'party' | 'custom';
+  /** Party only: how many rounds the playlist has. */
+  partyRounds: number;
   mode: ModeId;
   /** An arena id, 'rotate' (changes every round) or 'random'. */
   mapId: string;
@@ -57,6 +63,10 @@ export type ClientMessage =
   | { t: 'loadout'; loadout: Loadout }
   /** Strike a pose: dance, wave or laugh. */
   | { t: 'emote'; e: number }
+  /** Party only: which of the three suggestions comes next. */
+  | { t: 'vote'; i: number }
+  /** Poltergeist: drop a banana next to this player. */
+  | { t: 'haunt'; target: number }
   | { t: 'settings'; settings: Partial<MatchSettings> }
   | { t: 'start' }
   | { t: 'abort' }
@@ -111,6 +121,8 @@ export interface SelfState {
   protected: boolean;
   /** Mystery box effect; the id stays null while the box is still rolling. */
   power: { id: EffectId | null; left: number; total: number } | null;
+  /** Poltergeist: seconds until the next banana, -1 while not one. */
+  haunt: number;
 }
 
 export const PlayerFlag = {
@@ -169,6 +181,16 @@ export interface MatchSnap {
   event: EventId | null;
   /** Team mode: points of this round and rounds won. */
   teams?: { score: [number, number]; wins: [number, number] };
+  /** Playing the party playlist. */
+  party?: boolean;
+  /** Party only, after the scoreboard: choose what comes next. */
+  vote?: { options: RoundChoice[]; counts: number[]; left: number };
+}
+
+/** One entry of the party playlist. */
+export interface RoundChoice {
+  mode: ModeId;
+  mapId: string;
 }
 
 /** Golden mug mode: who carries it, or where it stands. */
@@ -220,11 +242,13 @@ export interface Snapshot {
   zone: ZoneSnap | null;
   bomb: BombSnap | null;
   airlock: AirlockSnap | null;
+  /** Büroball: prop id of the ball, 0 without one. */
+  ball: number;
   match: MatchSnap;
   events: GameEvent[];
 }
 
-export type HitSource = GadgetId | 'shove' | 'prop' | 'explosion' | 'bowling' | 'fall' | 'impact' | 'drain' | 'slide' | 'bounds' | 'host' | 'deadline' | 'airlock';
+export type HitSource = GadgetId | 'shove' | 'prop' | 'explosion' | 'bowling' | 'fall' | 'impact' | 'drain' | 'slide' | 'bounds' | 'host' | 'deadline' | 'airlock' | 'crane';
 
 export type GameEvent =
   | { k: 'hit'; target: number; attacker: number; source: HitSource; damage: number; pos: V3; ragdoll: boolean }
@@ -248,6 +272,10 @@ export type GameEvent =
   /** A knock-out worth announcing. */
   | { k: 'streak'; id: number; victim: number; kind: StreakKind }
   | { k: 'door'; id: number; open: boolean }
+  /** Büroball: `team` scored; `id` is who did it, 0 if nobody on that side. */
+  | { k: 'goal'; team: 0 | 1; id: number; pos: V3 }
+  /** A Poltergeist dropped something. */
+  | { k: 'haunt'; id: number; pos: V3 }
   | { k: 'powerup'; id: number; pos: V3 }
   | { k: 'effect'; id: number; effect: EffectId }
   | { k: 'spawn'; id: number; pos: V3 }

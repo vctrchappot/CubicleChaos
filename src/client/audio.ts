@@ -139,6 +139,9 @@ export class Audio {
       case 'uiclick': this.tone(o, 'sine', 320 * jitter, 760 * jitter, 0.09, 0.2); this.tone(o, 'triangle', 1500, 900, 0.04, 0.06); break;
       case 'join': this.tone(o, 'triangle', 523, 523, 0.1, 0.2); this.tone(o, 'triangle', 784, 880, 0.18, 0.2, 0.09); break;
       case 'announce': for (const [i, f] of [392, 587, 784].entries()) this.tone(o, 'sawtooth', f, f * 1.02, 0.2, 0.13 * p, i * 0.06); this.hiss(o, 'highpass', 5000, 8000, 0.3, 0.12 * p); break;
+      case 'whoosh': this.hiss(o, 'bandpass', 220, 900, 0.7, 0.5 * p); this.tone(o, 'sine', 80, 55, 0.6, 0.18 * p); break;
+      case 'goal': for (let i = 0; i < 3; i++) { this.tone(o, 'sawtooth', 330, 330, 0.22, 0.2, i * 0.26); this.tone(o, 'square', 247, 247, 0.22, 0.14, i * 0.26); } break;
+      case 'poof': this.hiss(o, 'lowpass', 2400, 300, 0.3, 0.35); this.tone(o, 'sine', 700, 200, 0.35, 0.2); break;
       case 'siren': for (let i = 0; i < 4; i++) this.tone(o, 'sawtooth', 520, 880, 0.34, 0.16 * p, i * 0.36); break;
       case 'suck': this.hiss(o, 'bandpass', 300, 1800, 3.4, 0.5 * p); this.tone(o, 'sine', 70, 45, 3.2, 0.22 * p); break;
       case 'door': this.tone(o, 'square', 110, 60, 0.18, 0.3 * p); this.hiss(o, 'lowpass', 1600, 200, 0.35, 0.4 * p); break;

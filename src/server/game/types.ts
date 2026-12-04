@@ -47,6 +47,10 @@ export interface Player {
   pendingLoadout: Loadout;
   /** Side in team mode, otherwise -1. */
   team: Team;
+  /** Side asked for in the lobby, -1 for any. */
+  wish: Team;
+  /** Poltergeist: seconds until the next banana. */
+  hauntCd: number;
   move: MoveState;
   yaw: number;
   pitch: number;

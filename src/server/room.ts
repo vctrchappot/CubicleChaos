@@ -3,11 +3,12 @@ import type { Balance } from '../shared/balance.ts';
 import { FIGURE_IDS, PLAYER_COLORS, TEAMS, isFigure } from '../shared/content.ts';
 import type { FigureId } from '../shared/content.ts';
 import { MAPS, MAP_RANDOM, MAP_ROTATE } from '../shared/maps/index.ts';
-import { MAX_PLAYERS, MODE_IDS, PROTOCOL_VERSION } from '../shared/protocol.ts';
+import { MAX_PLAYERS, MODE_IDS, PROTOCOL_VERSION, ROUND_TIME } from '../shared/protocol.ts';
 import type { ClientMessage, InputCmd, LobbyPlayer, Loadout, MatchSettings, Phase, ServerMessage, Team } from '../shared/protocol.ts';
 import { BOT_NAMES, createBot } from './game/bots.ts';
 import type { BotBrain } from './game/bots.ts';
 import { Game, sanitizeLoadout } from './game/game.ts';
+import { MODES } from './game/modes/index.ts';
 
 /** Where a connection comes from. */
 export interface Peer {
@@ -54,10 +55,8 @@ interface Ban {
 
 const BACKPRESSURE_LIMIT = 512 * 1024;
 
-const DEFAULT_ROUND_TIME = { ffa: 80, lms: 60, teams: 90, mug: 90, chair: 100, deadline: 90 } as const;
-
 export const DEFAULT_SETTINGS: MatchSettings = {
-  mode: 'ffa', mapId: MAP_ROTATE, events: 'on', powerups: 'on', rounds: 3, winsNeeded: 3, roundTime: 80, bots: 0, botSkill: 'normal',
+  kind: 'party', partyRounds: 6, mode: 'ffa', mapId: MAP_ROTATE, events: 'on', powerups: 'on', rounds: 3, winsNeeded: 3, roundTime: 80, bots: 0, botSkill: 'normal',
 };
 
 const int = (value: unknown, min: number, max: number, fallback: number): number =>
@@ -139,6 +138,12 @@ export class Room {
         break;
       case 'emote':
         this.game?.emote(member.id, msg.e);
+        break;
+      case 'vote':
+        this.game?.castVote(member.id, msg.i);
+        break;
+      case 'haunt':
+        this.game?.haunt(member.id, msg.target);
         break;
       case 'loadout':
         member.loadout = sanitizeLoadout(msg.loadout);
@@ -317,8 +322,10 @@ export class Room {
     const s = this.settings;
     const mode = patch.mode && MODE_IDS.includes(patch.mode) ? patch.mode : s.mode;
     // Each mode has its own sensible round length.
-    const roundTime = mode !== s.mode ? DEFAULT_ROUND_TIME[mode] : s.roundTime;
+    const roundTime = mode !== s.mode ? ROUND_TIME[mode] : s.roundTime;
     this.settings = {
+      kind: patch.kind === 'party' || patch.kind === 'custom' ? patch.kind : s.kind,
+      partyRounds: int(patch.partyRounds, 2, 12, s.partyRounds),
       mode,
       mapId: patch.mapId && (Object.hasOwn(MAPS, patch.mapId) || patch.mapId === MAP_ROTATE || patch.mapId === MAP_RANDOM) ? patch.mapId : s.mapId,
       events: patch.events === 'on' || patch.events === 'off' ? patch.events : s.events,
@@ -335,7 +342,9 @@ export class Room {
   startMatch(seed?: number): void {
     // Forget people who left long ago before seating everyone.
     for (const m of this.members.values()) if (!m.bot && !m.connection) this.members.delete(m.id);
-    const game = new Game(this.balance, { ...this.settings }, seed);
+    // A party always has the surprises switched on.
+    const settings: MatchSettings = this.settings.kind === 'party' ? { ...this.settings, events: 'on', powerups: 'on' } : { ...this.settings };
+    const game = new Game(this.balance, settings, seed);
     this.game = game;
     // Wishes are seated first, so that everyone else can even out the sides.
     const seats = [...this.members.values()].sort((a, b) => Number(a.team < 0) - Number(b.team < 0));
@@ -346,11 +355,6 @@ export class Room {
       const { brain, loadout } = createBot(game, this.settings.botSkill);
       const member = this.createMember(BOT_NAMES[i % BOT_NAMES.length]!, loadout, brain);
       game.addPlayer(member.id, member.name, loadout, brain);
-    }
-    // Everybody wanting the same side would leave nobody to play against.
-    if (game.mode.teams && game.players.size > 1) {
-      const all = [...game.players.values()];
-      if (all.every((p) => p.team === all[0]!.team)) all.at(-1)!.team = all[0]!.team === 0 ? 1 : 0;
     }
     game.start();
     for (const m of this.members.values()) m.needsWorld = true;
@@ -371,8 +375,9 @@ export class Room {
     const hostMember = this.members.get(host);
     return [...this.members.values()].map((m) => {
       const stats = this.game?.players.get(m.id)?.stats;
-      // In team mode the shirt shows the side.
-      const team: Team = this.settings.mode !== 'teams' ? -1 : this.game?.players.get(m.id)?.team ?? m.team;
+      // In team modes the shirt shows the side.
+      const teamPlay = this.game ? !!this.game.mode.teams : this.settings.kind === 'custom' && !!MODES[this.settings.mode].teams;
+      const team: Team = !teamPlay ? -1 : this.game?.players.get(m.id)?.team ?? m.team;
       return {
         id: m.id, name: m.name, color: team < 0 ? m.color : TEAMS[team as 0 | 1].color, figure: m.figure, team, bot: !!m.bot, host: m.id === host, connected: !!m.bot || !!m.connection,
         loadout: m.loadout, score: stats?.score ?? 0, kos: stats?.kos ?? 0, deaths: stats?.deaths ?? 0,

@@ -24,7 +24,7 @@ export const GADGETS: Record<GadgetId, GadgetInfo> = {
   glue: { name: 'Leimtube', tagline: 'Klebrige Pfütze: kaum Tempo, kein Sprung.', counter: 'Gut sichtbar, klebt auch dich fest. Rauspusten lassen hilft.', color: '#ad7f58' },
 };
 
-export const PROP_TYPES = ['chair', 'monitor', 'printer', 'box', 'plant', 'cooler', 'coffeemaker', 'bin', 'ball', 'gascan'] as const;
+export const PROP_TYPES = ['chair', 'monitor', 'printer', 'box', 'plant', 'cooler', 'coffeemaker', 'bin', 'ball', 'gascan', 'bigball'] as const;
 export type PropType = (typeof PROP_TYPES)[number];
 
 export type PropShape =
@@ -43,6 +43,8 @@ export const PROP_SHAPES: Record<PropType, PropShape> = {
   bin: { kind: 'cylinder', hh: 0.28, r: 0.2 },
   ball: { kind: 'ball', r: 0.4 },
   gascan: { kind: 'cylinder', hh: 0.45, r: 0.2 },
+  /** Only in Büroball. */
+  bigball: { kind: 'ball', r: 0.8 },
 };
 
 export const propRadius = (type: PropType): number => {

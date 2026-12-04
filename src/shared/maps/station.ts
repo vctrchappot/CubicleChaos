@@ -188,6 +188,8 @@ function build(): GameMap {
 
   m.map.coffee.push({ x: -19.4, y: 0, z: -10.8 }, { x: 0, y: UP, z: -3.5 }, { x: 19.5, y: 0, z: 12.8 }, { x: 15, y: 0, z: 0 });
   m.map.goal = { x: 0, y: 0, z: -6 };
+  // Büroball is played through the north hall, past the airlock.
+  m.ballField(0, -6, -10.4, 10.4, -7.4, 4);
   m.map.mystery.push({ x: 0, y: 0, z: 6 }, { x: -15, y: 0, z: 0 }, { x: 18.5, y: 0, z: 0 }, { x: -6, y: UP, z: 3.5 }, { x: 6, y: UP, z: -3.5 });
 
   for (const [x, y, z] of [

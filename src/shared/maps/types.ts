@@ -50,7 +50,7 @@ export interface Waypoint extends V3 {
 }
 
 export interface Decoration {
-  kind: 'lamp' | 'sign' | 'whiteboard' | 'model' | 'hoop' | 'city' | 'poster' | 'beam' | 'duct' | 'pit' | 'reactor' | 'space';
+  kind: 'lamp' | 'sign' | 'whiteboard' | 'model' | 'hoop' | 'city' | 'poster' | 'beam' | 'duct' | 'pit' | 'reactor' | 'space' | 'site';
   x: number; y: number; z: number;
   w?: number; h?: number; d?: number;
   /** Facing. For signs 0 faces +Z; for models 0 keeps the imported orientation. */
@@ -64,6 +64,32 @@ export interface Decoration {
   pitch?: number;
   /** Paper colour of a poster. */
   color?: string;
+}
+
+/** A Büroball goal: the middle of its mouth on the floor and the way into the field. */
+export interface Goal extends V3 {
+  nx: number;
+  nz: number;
+  w: number;
+  h: number;
+}
+
+/** Where Büroball is played on this arena. Team 0 defends the first goal. */
+export interface BallField {
+  spawn: V3;
+  goals: [Goal, Goal];
+}
+
+/** A load on a rope that swings along Z and sweeps away whoever is in the path. */
+export interface Swing {
+  /** The pivot at the top. */
+  x: number; y: number; z: number;
+  length: number;
+  /** Largest angle from vertical, in radians. */
+  amplitude: number;
+  /** Seconds for one full swing there and back. */
+  period: number;
+  radius: number;
 }
 
 /** Everything that makes up an arena. New maps only need to provide this. */
@@ -87,6 +113,8 @@ export interface GameMap {
   goal: V3;
   /** Places where mystery boxes appear. */
   mystery: V3[];
+  ball: BallField;
+  swing?: Swing;
   waypoints: Waypoint[];
   decorations: Decoration[];
 }

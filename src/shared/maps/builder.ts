@@ -1,13 +1,15 @@
 import { PROP_HALF_HEIGHT } from '../content.ts';
 import type { PropType } from '../content.ts';
-import type { GameMap, MapBox, Material, Waypoint } from './types.ts';
+import type { Goal, GameMap, MapBox, Material, Waypoint } from './types.ts';
 
 /** Tiny helper DSL for authoring box-based maps. */
 export class MapBuilder {
   readonly map: GameMap;
 
   constructor(id: string, name: string, killY: number) {
-    this.map = { id, name, killY, playable: [], colors: {}, boxes: [], glass: [], props: [], spawns: [], pads: [], coffee: [], goal: { x: 0, y: 0, z: 0 }, mystery: [], waypoints: [], decorations: [] };
+    this.map = { id, name, killY, playable: [], colors: {}, boxes: [], glass: [], props: [], spawns: [], pads: [], coffee: [], goal: { x: 0, y: 0, z: 0 }, mystery: [], waypoints: [], decorations: [],
+      ball: { spawn: { x: 0, y: 0, z: 0 }, goals: [{ x: -5, y: 0, z: 0, nx: 1, nz: 0, w: 4, h: 2.4 }, { x: 5, y: 0, z: 0, nx: -1, nz: 0, w: 4, h: 2.4 }] },
+    };
   }
 
   /** Adds a box from its corner ranges. */
@@ -105,6 +107,12 @@ export class MapBuilder {
       if (axis === 'x') this.glass(g0, g1, y0, y1, at - thick / 2, at + thick / 2);
       else this.glass(at - thick / 2, at + thick / 2, y0, y1, g0, g1);
     }
+  }
+
+  /** The Büroball field: kick-off spot and two goals facing each other along X. */
+  ballField(spawnX: number, spawnZ: number, westX: number, eastX: number, goalZ: number, width: number, height = 2.4): void {
+    const goal = (x: number, nx: number): Goal => ({ x, y: 0, z: goalZ, nx, nz: 0, w: width, h: height });
+    this.map.ball = { spawn: { x: spawnX, y: 0, z: spawnZ }, goals: [goal(westX, 1), goal(eastX, -1)] };
   }
 
   /** Marks a volume players may be in. */

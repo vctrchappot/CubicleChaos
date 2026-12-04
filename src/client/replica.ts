@@ -107,6 +107,11 @@ export class Replica {
     this.reconcile(snap, myId);
   }
 
+  /** Best guess of the server's clock right now, for things that move by time alone. */
+  get serverTime(): number {
+    return this.renderTime + INTERPOLATION_DELAY;
+  }
+
   get renderTime(): number {
     return performance.now() / 1000 + (this.offset ?? 0) - INTERPOLATION_DELAY;
   }

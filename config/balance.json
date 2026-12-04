@@ -189,7 +189,8 @@
     "coffeemaker": { "mass": 6, "restitution": 0.15, "friction": 0.8 },
     "bin": { "mass": 2.5, "restitution": 0.5, "friction": 0.5 },
     "ball": { "mass": 2, "restitution": 0.92, "friction": 0.4 },
-    "gascan": { "mass": 12, "restitution": 0.3, "friction": 0.7, "explodeSpeed": 11, "explodeRadius": 5, "explodeKnockback": 17, "explodeDamage": 30 }
+    "gascan": { "mass": 12, "restitution": 0.3, "friction": 0.7, "explodeSpeed": 11, "explodeRadius": 5, "explodeKnockback": 17, "explodeDamage": 30 },
+    "bigball": { "mass": 6, "restitution": 0.75, "friction": 0.6 }
   },
   "mug": {
     "returnTime": 8,
@@ -250,8 +251,29 @@
       "confused": { "duration": 6, "weight": 1.5 }
     }
   },
+  "ball": {
+    "goalPoints": 3,
+    "kickoffPause": 2.5,
+    "stuckTime": 12,
+    "punt": 15
+  },
+  "party": {
+    "voteTime": 9
+  },
+  "haunt": {
+    "delay": 3,
+    "cooldown": 7,
+    "life": 14
+  },
+  "crane": {
+    "damage": 30,
+    "knockback": 1,
+    "lift": 6,
+    "ragdoll": 2,
+    "minSpeed": 3
+  },
   "match": {
-    "countdown": 3,
+    "countdown": 4,
     "roundEndTime": 6,
     "matchEndTime": 14,
     "suddenDeathKnockbackPerSecond": 0.05,

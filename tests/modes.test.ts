@@ -76,7 +76,7 @@ describe('Abteilungskampf', () => {
     const room = new Room(DEFAULT_BALANCE);
     const host = connect(room, '10.0.0.1', 'Host');
     const ada = connect(room, '10.0.0.2', 'Ada');
-    tell(room, host, { t: 'settings', settings: { mode: 'teams' } });
+    tell(room, host, { t: 'settings', settings: { kind: 'custom', mode: 'teams' } });
     tell(room, host, { t: 'team', team: 1 });
     assert.equal(host.find('lobby')!.players[0]!.color, TEAMS[1].color);
     tell(room, ada, { t: 'team', team: 1 });

@@ -177,6 +177,8 @@ function build(): GameMap {
 
   m.map.coffee.push({ x: -12, y: 0, z: 0 }, { x: 25.5, y: 0, z: 0 }, { x: -20, y: UP, z: -8 }, { x: 8, y: UP, z: -3.4 });
   m.map.goal = { x: 1, y: 0, z: -1 };
+  // Büroball runs down the corridor, from the gym doors to the balcony.
+  m.ballField(9, 2.6, -2.4, 20.4, 1.2, 4.2);
   m.map.mystery.push({ x: -12, y: 0, z: -8 }, { x: -9.5, y: 0, z: 10.5 }, { x: 3, y: 0, z: 0.5 }, { x: 14, y: 0, z: 11.5 }, { x: 7.8, y: 0, z: -10.9 });
 
   for (const [x, y, z] of [

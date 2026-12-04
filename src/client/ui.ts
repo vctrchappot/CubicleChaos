@@ -1,5 +1,6 @@
 import type { Balance } from '../shared/balance.ts';
 import { FIGURES, FIGURE_IDS, GADGETS, GADGET_IDS, PLAYER_COLORS, TEAMS } from '../shared/content.ts';
+import { MAPS } from '../shared/maps/index.ts';
 import { MODE_NAMES } from '../shared/protocol.ts';
 import { EVENTS } from '../shared/events.ts';
 import { EFFECTS, EFFECT_IDS } from '../shared/powerups.ts';
@@ -59,9 +60,23 @@ function buildLogos(): void {
   }
 }
 
-const LIMITS = { rounds: [1, 10], winsNeeded: [1, 10], roundTime: [30, 300], bots: [0, 11] } as const;
+const LIMITS = { rounds: [1, 10], winsNeeded: [1, 10], roundTime: [30, 300], bots: [0, 11], partyRounds: [2, 12] } as const;
+
+const MODE_ICONS = { ffa: '🥊', lms: '🧍', teams: '⚔️', mug: '☕', chair: '🪑', deadline: '💣', ball: '⚽' } as const;
+
+/** One sentence that says what to do, shown before every round and on the vote cards. */
+const MODE_BRIEF = {
+  ffa: 'Alle gegen alle: Wirf die anderen um und sammle K.O.s.',
+  lms: 'Nur ein Leben: Sei am Ende noch auf den Beinen.',
+  teams: 'Rot gegen Blau: Dein Team sammelt gemeinsam K.O.s.',
+  mug: 'Schnapp dir die goldene Tasse und halte sie so lange wie möglich.',
+  chair: 'Bleib allein beim goldenen Sessel und sammle Punkte.',
+  deadline: 'Du hast die Bombe? Berühre oder triff jemanden, bevor sie hochgeht.',
+  ball: 'Befördert den Riesenball mit allem, was ihr habt, ins gegnerische Tor.',
+} as const;
 
 const MODE_HELP = {
+  ball: 'Rot gegen Blau, ein riesiger Ball, zwei Tore. Schubsen, Faustwerfer, Laubbläser, Hammer: alles, was drückt, zählt.',
   chair: 'Bleib allein beim goldenen Sessel: Du sammelst laufend Punkte. Sind zwei im Kreis, zählt nichts. Er zieht alle 22 s um.',
   deadline: 'Die Bombe tickt. Berühre oder triff jemanden, um sie loszuwerden. Wer sie bei null hat, fliegt raus; alle anderen bekommen 1 Punkt.',
   teams: 'Rot gegen Blau ohne Eigenbeschuss. Punkte wie im Free for All, aber pro Team gezählt.',
@@ -82,6 +97,7 @@ export interface UiActions {
   loadout(loadout: Loadout): void;
   figure(figure: FigureId): void;
   team(team: Team): void;
+  vote(option: number): void;
   resume(): void;
   leave(): void;
 }
@@ -110,6 +126,9 @@ export class Ui {
   bomb: BombSnap | null = null;
   /** Warning text of an airlock, empty while all doors are quiet. */
   airlock = '';
+  private voteKey = '';
+  /** What this player picked in the open vote, -1 for nothing yet. */
+  private myVote = -1;
   /** Position of the slot machine while a mystery box is rolling. */
   private reel = 0;
   private reelTimer = 0;
@@ -282,6 +301,8 @@ export class Ui {
     if (which !== 'game') {
       $('menu').hidden = true;
       $('scoreboard').hidden = true;
+      $('vote').hidden = true;
+      $('brief').hidden = true;
       this.endCeremony();
     }
   }
@@ -311,13 +332,14 @@ export class Ui {
     setText($('player-count'), `${msg.players.length}/12`);
     this.renderPeople(msg, host);
     if (msg.phase === 'lobby') this.renderFigures();
-    $('team-field').hidden = msg.settings.mode !== 'teams';
+    const custom = msg.settings.kind === 'custom';
+    $('team-field').hidden = !custom || (msg.settings.mode !== 'teams' && msg.settings.mode !== 'ball');
     const wish = this.player(this.myId)?.team ?? -1;
     for (const button of $('team-pick').querySelectorAll('button')) button.classList.toggle('active', Number(button.dataset.team) === wish);
 
     const s = msg.settings;
     for (const control of document.querySelectorAll<HTMLElement>('.segmented')) {
-      const value = s[control.dataset.setting as 'mode' | 'botSkill' | 'mapId' | 'events' | 'powerups'];
+      const value = s[control.dataset.setting as 'kind' | 'mode' | 'botSkill' | 'mapId' | 'events' | 'powerups'];
       for (const button of control.querySelectorAll('button')) {
         button.classList.toggle('active', button.dataset.value === value);
         button.disabled = !host;
@@ -327,6 +349,7 @@ export class Ui {
       setText(stepper.querySelector('output')!, String(s[stepper.dataset.setting as keyof typeof LIMITS]));
       for (const button of stepper.querySelectorAll('button')) button.disabled = !host;
     }
+    for (const node of document.querySelectorAll<HTMLElement>('[data-kind]')) node.hidden = node.dataset.kind !== s.kind;
     for (const node of document.querySelectorAll<HTMLElement>('[data-only]')) node.hidden = !node.dataset.only!.split(' ').includes(s.mode);
     setText($('time-label'), s.mode === 'lms' ? '🚨 Sekunden bis Feueralarm' : '⏱️ Rundenzeit (s)');
     setText($('mode-help'), MODE_HELP[s.mode]);
@@ -338,7 +361,7 @@ export class Ui {
   private renderPeople(msg: LobbyMessage, host: boolean): void {
     $('moderation').hidden = !host;
     // Messages arrive every second during a match; rebuilding would swallow clicks.
-    const key = JSON.stringify([host, msg.phase, msg.bans, msg.settings.mode, msg.players.map((p) => [p.id, p.name, p.color, p.figure, p.team, p.connected, p.host, p.bannable])]);
+    const key = JSON.stringify([host, msg.phase, msg.bans, msg.players.map((p) => [p.id, p.name, p.color, p.figure, p.team, p.connected, p.host, p.bannable])]);
     if (key === this.peopleKey) return;
     this.peopleKey = key;
 
@@ -353,7 +376,7 @@ export class Ui {
     const row = (p: LobbyPlayer, canKill: boolean) => {
       const item = el('li', [p.connected ? '' : 'offline', p.id === this.myId ? 'me' : ''].join(' ').trim());
       item.append(face(p), el('span', 'name', p.name));
-      if (msg.settings.mode === 'teams' && p.team >= 0) {
+      if (p.team >= 0) {
         const tag = el('span', 'tag', TEAMS[p.team as 0 | 1].name);
         tag.style.background = TEAMS[p.team as 0 | 1].tag;
         item.append(tag);
@@ -404,7 +427,7 @@ export class Ui {
     timer.classList.toggle('urgent', match.phase === 'playing' && seconds <= 10 && !match.suddenDeath);
     const mode = MODE_NAMES[match.mode];
     setText($('mode-name'), match.event ? `${mode} · ${EVENTS[match.event].name}` : mode);
-    setText($('round-label'), match.mode !== 'lms' ? `Runde ${match.round}/${match.totalRounds}` : `Runde ${match.round} · bis ${match.totalRounds} ${match.totalRounds === 1 ? 'Sieg' : 'Siege'}`);
+    setText($('round-label'), match.party || match.mode !== 'lms' ? `Runde ${match.round}/${match.totalRounds}` : `Runde ${match.round} · bis ${match.totalRounds} ${match.totalRounds === 1 ? 'Sieg' : 'Siege'}`);
 
     const me = this.player(this.myId);
     this.standing(match, players, me);
@@ -438,7 +461,11 @@ export class Ui {
     else if (self?.alive && this.zone?.holder === this.myId) hint = 'Bleib beim Sessel!';
     else if (self?.alive && self.carry) hint = 'Linksklick werfen (halten = fester) · E ablegen';
     else if (self?.protected) hint = 'Spawnschutz, bis du angreifst';
-    else if (spectating) hint = `Zuschauen: ${spectating} · Klick für den nächsten`;
+    else if (self && self.haunt >= 0 && spectating) {
+      hint = self.haunt > 0
+        ? `👻 Poltergeist · nächste Banane in ${Math.ceil(self.haunt)} s · Klick: nächste Person`
+        : `👻 Rechtsklick: Banane für ${spectating} · Klick: nächste Person`;
+    } else if (spectating) hint = `Zuschauen: ${spectating} · Klick für den nächsten`;
     if (match.phase === 'playing') {
       if (self?.alive && this.bomb?.holder === this.myId) warning ||= `DEADLINE! ${Math.ceil(this.bomb.left)}`;
       if (self && !self.alive) sub = self.respawnIn >= 0 ? `Zurück am Arbeitsplatz in ${Math.ceil(self.respawnIn)}` : match.mode === 'lms' ? 'Raus für diese Runde' : '';
@@ -476,6 +503,8 @@ export class Ui {
   private standing(match: MatchSnap, players: LobbyPlayer[], me: LobbyPlayer | undefined): void {
     type Chip = { className: string; label: string; value: number; color?: string; face?: LobbyPlayer };
     const chips: Chip[] = [];
+    // In the playlist round wins are what counts in the end.
+    if (match.party && me) chips.push({ className: 'text', label: '🏆 Deine Siege', value: me.wins });
     if (match.teams && me && me.team >= 0) {
       for (const side of [0, 1] as const) chips.push({ className: 'team', label: TEAMS[side].name, value: match.teams.score[side], color: TEAMS[side].color });
       chips.push({ className: 'me', label: `Du (Team ${TEAMS[me.team as 0 | 1].name})`, value: me.score, face: me });
@@ -485,7 +514,7 @@ export class Ui {
         chips.push({ className: 'me', label: 'Du', value: me.score, face: me });
         chips.push({ className: '', label: `👑 ${leader.name}`, value: leader.score, face: leader });
       }
-    } else if (me) {
+    } else if (me && !match.party) {
       chips.push({ className: 'text', label: 'Deine Rundensiege', value: me.wins });
     }
     if (this.zone && match.phase === 'playing') {
@@ -577,6 +606,64 @@ export class Ui {
     });
   }
 
+  /** Before each round: what to do, in one sentence. */
+  brief(match: MatchSnap, mapName: string): void {
+    const card = $('brief');
+    card.hidden = match.phase !== 'countdown';
+    if (card.hidden) return;
+    const team = this.player(this.myId)?.team ?? -1;
+    let text: string = MODE_BRIEF[match.mode];
+    // Team 0 defends the first goal, so each side shoots at the other colour.
+    if (match.mode === 'ball' && team >= 0) text = `Du bist Team ${TEAMS[team as 0 | 1].name}: Befördert den Riesenball ins ${team === 0 ? 'blaue' : 'rote'} Tor!`;
+    else if (match.teams && team >= 0) text = `Du bist Team ${TEAMS[team as 0 | 1].name}: Sammelt gemeinsam K.O.s.`;
+    setText($('brief-icon'), MODE_ICONS[match.mode]);
+    setText($('brief-title'), MODE_NAMES[match.mode]);
+    setText($('brief-text'), text);
+    setText($('brief-where'), [mapName, match.event ? `${EVENTS[match.event].name}: ${EVENTS[match.event].hint}` : ''].filter(Boolean).join(' · '));
+    card.style.setProperty('--c', match.teams && team >= 0 ? TEAMS[team as 0 | 1].tag : '#ffd23f');
+  }
+
+  /** The three suggestions between two party rounds. */
+  vote(match: MatchSnap): void {
+    const vote = match.vote;
+    $('vote').hidden = !vote;
+    if (!vote) {
+      this.voteKey = '';
+      this.myVote = -1;
+      return;
+    }
+    setText($('vote-sub'), `Taste 1, 2 oder 3 · noch ${Math.ceil(vote.left)} s`);
+    const list = $('vote-options');
+    const key = JSON.stringify(vote.options);
+    if (key !== this.voteKey) {
+      this.voteKey = key;
+      list.replaceChildren(
+        ...vote.options.map((option, i) => {
+          const card = el('button');
+          card.type = 'button';
+          card.onclick = () => this.actions.vote(i);
+          card.append(
+            el('span', 'number', String(i + 1)), el('i', '', MODE_ICONS[option.mode]), el('strong', '', MODE_NAMES[option.mode]),
+            el('span', 'where', MAPS[option.mapId]?.name ?? ''), el('p', '', MODE_BRIEF[option.mode]), el('b', 'votes'),
+          );
+          return card;
+        }),
+      );
+    }
+    const top = Math.max(1, ...vote.counts);
+    [...list.children].forEach((card, i) => {
+      const count = vote.counts[i] ?? 0;
+      card.classList.toggle('mine', this.myVote === i);
+      card.classList.toggle('leading', count === top && count > 0);
+      setText(card.querySelector<HTMLElement>('.votes')!, count ? '🙋'.repeat(Math.min(count, 12)) : '');
+    });
+  }
+
+  /** Marks the own choice. */
+  voted(option: number): void {
+    this.myVote = option;
+  }
+
   /** Big news about somebody's knock-outs. */
   announce(title: string, detail: string, mine: boolean): void {
     const node = $('announce');
@@ -643,27 +730,31 @@ export class Ui {
     this.scoreKey = key;
 
     // A team wins as one; listing everybody would be too long.
-    const side = match.teams ? this.player(match.winners[0] ?? 0)?.team ?? -1 : -1;
+    const champion = !!match.party && match.phase === 'matchEnd';
+    const side = match.teams && !champion ? this.player(match.winners[0] ?? 0)?.team ?? -1 : -1;
     const team = side >= 0 ? `Team ${TEAMS[side as 0 | 1].name}` : '';
     const names = team || match.winners.map((id) => this.player(id)?.name ?? '?').join(' & ');
     let title = 'Punktestand';
     let sub = '';
     if (match.phase === 'roundEnd') {
       title = names ? `Runde an ${names}` : 'Niemand gewinnt diese Runde';
-      sub = `Weiter in ${Math.ceil(match.timeLeft)} …`;
+      sub = match.party && match.round < match.totalRounds ? 'Gleich wird abgestimmt …' : `Weiter in ${Math.ceil(match.timeLeft)} …`;
     } else if (match.phase === 'matchEnd') {
-      title = names ? `${names} ${!team && match.winners.length > 1 ? 'gewinnen' : 'gewinnt'} das Match!` : 'Unentschieden';
+      const verb = !team && match.winners.length > 1;
+      if (champion) title = names ? `${names} ${verb ? 'sind' : 'ist'} Büro-Champion!` : 'Kein Champion heute';
+      else title = names ? `${names} ${verb ? 'gewinnen' : 'gewinnt'} das Match!` : 'Unentschieden';
       sub = `Zurück in die Lobby in ${Math.ceil(match.timeLeft)} …`;
     }
-    if (match.teams) {
+    if (match.teams && !champion) {
       const { score, wins } = match.teams;
-      sub = [`Runde: Rot ${score[0]} : ${score[1]} Blau · Rundensiege ${wins[0]} : ${wins[1]}`, sub].filter(Boolean).join(' · ');
+      const result = `${match.mode === 'ball' ? 'Tore' : 'Runde'}: Rot ${score[0]} : ${score[1]} Blau`;
+      sub = [match.party ? result : `${result} · Rundensiege ${wins[0]} : ${wins[1]}`, sub].filter(Boolean).join(' · ');
     }
     setText($('score-title'), title);
     setText($('score-sub'), sub);
 
     const order = [...this.lobby.players].sort((a, b) =>
-      match.mode === 'lms' ? b.wins - a.wins || b.score - a.score : (match.teams ? a.team - b.team : 0) || b.score - a.score || b.kos - a.kos);
+      match.mode === 'lms' || champion ? b.wins - a.wins || b.score - a.score : (match.teams ? a.team - b.team : 0) || b.score - a.score || b.kos - a.kos);
     this.ceremony(match, order);
     board.classList.toggle('crowded', match.phase === 'matchEnd' && order.length > 7);
     $('score-body').replaceChildren(
@@ -697,7 +788,7 @@ export class Ui {
     this.ceremonyKey = key;
 
     const won = (p: LobbyPlayer) => (match.winners.includes(p.id) ? 1 : 0);
-    const ranked = [...order].sort((a, b) => won(b) - won(a) || (match.mode === 'lms' ? b.wins - a.wins : 0) || b.score - a.score || b.kos - a.kos);
+    const ranked = [...order].sort((a, b) => won(b) - won(a) || (match.mode === 'lms' || match.party ? b.wins - a.wins : 0) || b.score - a.score || b.kos - a.kos);
     const places = [
       { rank: '1', height: 52, tone: '#ffd23f', wait: 0.45 },
       { rank: '2', height: 40, tone: '#d9d4e6', wait: 0.2 },

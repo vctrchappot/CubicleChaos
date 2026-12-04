@@ -50,6 +50,20 @@ export function propModel(type: PropType): THREE.Group {
       band3.rotation.x = Math.PI / 2;
       return group(sphere(r, '#e93d82', 0, 0, 0, 3), band, band2, band3, cylinder(0.045, 0.045, 0.02, '#22252c', 0, r, 0));
     }
+    case 'bigball': {
+      // A stress ball the size of a car wheel, with a face so one can see it roll.
+      const r = (PROP_SHAPES.bigball as { r: number }).r;
+      const band = (rx: number, ry: number) => {
+        const m = new THREE.Mesh(new THREE.TorusGeometry(r * 0.995, 0.045, 8, 56), mat('#221a3a'));
+        m.rotation.set(rx, ry, 0);
+        return m;
+      };
+      const eye = (x: number) => group(sphere(0.13, '#ffffff', x, 0.2, -r * 0.92, 2), sphere(0.062, '#221a3a', x, 0.2, -r * 0.92 - 0.1, 2));
+      const mouth = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.045, 8, 24, Math.PI), mat('#221a3a'));
+      mouth.position.set(0, -0.1, -r * 0.95);
+      mouth.rotation.z = Math.PI;
+      return group(sphere(r, '#ffd23f', 0, 0, 0, 3), band(Math.PI / 2, 0), band(0, Math.PI / 2), eye(-0.28), eye(0.28), mouth);
+    }
     case 'gascan':
       return group(
         // A bottle with domed shoulders, welded rings, a warning label and a valve with guard.

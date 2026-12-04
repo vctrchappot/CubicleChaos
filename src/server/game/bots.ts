@@ -1,6 +1,7 @@
 import type { GadgetId } from '../../shared/content.ts';
 import { GADGET_IDS } from '../../shared/content.ts';
 import { clamp, dist, lerpAngle, v3, yawTowards } from '../../shared/math.ts';
+import { swingAt } from '../../shared/swing.ts';
 import type { V3 } from '../../shared/math.ts';
 import { Button } from '../../shared/movement.ts';
 import type { InputCmd, Loadout, MatchSettings } from '../../shared/protocol.ts';
@@ -162,10 +163,47 @@ function shelter(game: Game, p: Player, bot: BotBrain): V3 | null {
   return best;
 }
 
+/** A step out of the path while the crane load is on its way here. */
+function dodge(game: Game, p: Player, bot: BotBrain): V3 | null {
+  const swing = game.map.swing;
+  if (!swing || p.move.y > 2.5 || Math.abs(p.move.x - swing.x) > swing.radius + 1.2) return null;
+  // Careless bots look up late, if at all.
+  const lookAhead = bot.skill.aggression > 0.8 ? 0.7 : bot.skill.aggression > 0.5 ? 0.45 : 0.2;
+  for (let t = 0; t <= lookAhead; t += 0.1) {
+    const load = swingAt(swing, game.time + t).pos;
+    if (load.y < 3.2 && Math.abs(load.z - p.move.z) < swing.radius + 0.8) {
+      const side = p.move.x < swing.x ? -1 : 1;
+      return v3(swing.x + side * (swing.radius + 2), p.move.y, p.move.z);
+    }
+  }
+  return null;
+}
+
+/** Büroball: where to stand to push the ball towards the other goal. */
+function onTheBall(game: Game, p: Player): { ball: V3; goal: V3; behind: boolean; spot: V3 } | null {
+  const state = game.ball;
+  const prop = state && state.pause <= 0 ? game.props.get(state.prop) : undefined;
+  // Two out of three go for the ball, the rest keep the others busy.
+  if (!prop || p.team < 0 || p.id % 3 === 0) return null;
+  const ball = { ...prop.body.translation() };
+  const goal = game.map.ball.goals[p.team === 0 ? 1 : 0];
+  const dx = goal.x - ball.x;
+  const dz = goal.z - ball.z;
+  const length = Math.hypot(dx, dz) || 1;
+  const along = ((ball.x - p.move.x) * dx + (ball.z - p.move.z) * dz) / length;
+  const behind = along > 0.5;
+  // From the wrong side: walk around, not into it.
+  const aside = (ball.x - p.move.x) * dz - (ball.z - p.move.z) * dx > 0 ? -1 : 1;
+  const spot = behind
+    ? v3(ball.x + (dx / length) * 0.5, p.move.y, ball.z + (dz / length) * 0.5)
+    : v3(ball.x - (dx / length) * 2 + (dz / length) * 1.6 * aside, p.move.y, ball.z - (dz / length) * 2 - (dx / length) * 1.6 * aside);
+  return { ball, goal: v3(goal.x, goal.y, goal.z), behind, spot };
+}
+
 /** Where the mode wants this bot, if that matters more than the nearest opponent. */
 function objectiveOf(game: Game, p: Player, bot: BotBrain, dt: number): V3 | null {
   if (game.phase !== 'playing') return null;
-  const away = shelter(game, p, bot);
+  const away = shelter(game, p, bot) ?? dodge(game, p, bot);
   if (away) return away;
   if (game.chair) return v3(game.chair.pos.x, game.chair.pos.y, game.chair.pos.z);
   const deadline = game.deadline;
@@ -197,7 +235,15 @@ export function think(game: Game, p: Player, bot: BotBrain, dt: number): InputCm
   bot.repath -= dt;
   const command = (): InputCmd => ({ seq: bot.seq, buttons, yaw: bot.yaw, pitch: bot.pitch, slot: bot.slot, viewTime: game.time - 0.05 });
 
-  if (!p.alive) return command();
+  if (!p.alive) {
+    // Poltergeists pick somebody to annoy.
+    if (game.isPoltergeist(p) && p.hauntCd <= 0 && r() < 0.01) {
+      const alive = [...game.players.values()].filter(targetable);
+      const victim = alive[Math.floor(r() * alive.length)];
+      if (victim) game.haunt(p.id, victim.id);
+    }
+    return command();
+  }
   // Showing off: stand still and enjoy it.
   if (p.emote && !p.ragdoll) return command();
   if (p.ragdoll) {
@@ -238,6 +284,7 @@ export function think(game: Game, p: Player, bot: BotBrain, dt: number): InputCm
   const gadget = p.gadgets[bot.slot]!.id;
 
   // Aim, with lead for projectiles and some human error.
+  const play = game.phase === 'playing' ? onTheBall(game, p) : null;
   let aim = targetPoint;
   let fetching = false;
   if (gadget === 'gravity' && !p.carry && p.gadgets[bot.slot]!.cd <= 0) {
@@ -257,12 +304,20 @@ export function think(game: Game, p: Player, bot: BotBrain, dt: number): InputCm
     if (gadget === 'banana' || gadget === 'pad' || gadget === 'glue') aim = v3(aim.x, target.move.y + (gadget === 'pad' ? 0 : 0.8), aim.z);
     if (gadget === 'gravity' && p.carry) aim.y += distance * 0.03;
   }
+  // Shots at the ball only make sense with something that pushes it forward.
+  const ballRange = play ? dist(eye, play.ball) : Infinity;
+  const pushes = gadget === 'boxer' || gadget === 'hammer' || gadget === 'blower' || gadget === 'extinguisher' || gadget === 'gravity';
+  const strikes = !!play && play.behind && ballRange < 7 && hasLineOfSight(game, eye, play.ball);
+  if (strikes) {
+    aim = play!.ball;
+    fetching = false;
+  }
   const error = bot.skill.aimError * (fetching ? 0.2 : 1);
   const wantYaw = yawTowards(eye, aim) + bot.noise.x * error;
   const wantPitch = clamp(Math.atan2(aim.y - eye.y, Math.hypot(aim.x - eye.x, aim.z - eye.z)) + bot.noise.y * error, -1.5, 1.5);
 
   // Navigate: straight when the way is clear, otherwise along waypoints.
-  const objective = objectiveOf(game, p, bot, dt);
+  const objective = objectiveOf(game, p, bot, dt) ?? play?.spot ?? null;
   let goal = objective ?? v3(target.move.x, target.move.y, target.move.z);
   const direct = (objective !== null || visible) && walkable(game.world, pos, goal);
   if (!direct) {
@@ -277,10 +332,10 @@ export function think(game: Game, p: Player, bot: BotBrain, dt: number): InputCm
   }
 
   const engaging = visible && distance < 16 && bot.seenFor > bot.skill.reaction;
-  const lookYaw = visible && distance < 18 ? wantYaw : yawTowards(pos, goal);
+  const lookYaw = strikes || (!play && visible && distance < 18) ? wantYaw : yawTowards(pos, goal);
   const turn = clamp(bot.skill.turnRate * dt, 0, 1);
   bot.yaw = lerpAngle(bot.yaw, lookYaw, turn);
-  bot.pitch += ((visible ? wantPitch : 0) - bot.pitch) * turn;
+  bot.pitch += ((visible || strikes ? wantPitch : 0) - bot.pitch) * turn;
 
   // A mystery box around the corner is too tempting to ignore.
   const box = p.power || objective ? undefined : nearbyBox(game, pos);
@@ -316,7 +371,7 @@ export function think(game: Game, p: Player, bot: BotBrain, dt: number): InputCm
   if (forward < -0.35) buttons |= Button.Back;
   if (side > 0.35) buttons |= Button.Right;
   if (side < -0.35) buttons |= Button.Left;
-  if (distance > 9 && bot.skill.aggression > 0.5) buttons |= Button.Sprint;
+  if ((play ? ballRange > 5 : distance > 9) && bot.skill.aggression > 0.5) buttons |= Button.Sprint;
 
   // Unstick: jump and recompute.
   const moved = Math.hypot(pos.x - bot.last.x, pos.z - bot.last.z);
@@ -333,6 +388,17 @@ export function think(game: Game, p: Player, bot: BotBrain, dt: number): InputCm
   if (engaging && r() < 0.008) buttons |= Button.Jump;
 
   // Attack.
+  if (strikes && !p.carry) {
+    const facing = Math.abs(Math.sin((bot.yaw - wantYaw) / 2)) < 0.12;
+    if (facing && ballRange < game.balance.hands.shoveRange && p.shoveCd <= 0) buttons |= Button.Shove;
+    const [min, max] = RANGES[gadget];
+    const state = p.gadgets[bot.slot]!;
+    if (facing && pushes && state.cd <= 0 && state.charges > 0 && state.locked <= 0 && ballRange >= min && ballRange <= max && bot.triggerCooldown <= 0) {
+      buttons |= Button.Fire;
+      bot.triggerCooldown = 0.5 + (1 - bot.skill.aggression);
+    }
+    return command();
+  }
   const aimed = Math.abs(lerpAngle(bot.yaw, wantYaw, 1) - bot.yaw) < 0.16 && Math.abs(bot.pitch - wantPitch) < 0.2;
   const onTarget = aimed || Math.abs(Math.sin((bot.yaw - wantYaw) / 2)) < 0.09;
   if (p.carry && p.carryMode === 'hands') {

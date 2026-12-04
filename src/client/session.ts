@@ -31,14 +31,14 @@ const KO_VERBS: Record<string, string> = {
   banana: 'hat ausrutschen lassen:', pad: 'hat katapultiert:', plunger: 'hat abgepümpelt:', gravity: 'hat möbliert:',
   shove: 'hat weggeschubst:', prop: 'hat mit Büromaterial erledigt:', explosion: 'hat gesprengt:', bowling: 'hat umgekegelt:',
   fall: 'hat fliegen lassen:', impact: 'hat plattgemacht:', drain: 'hat ausgesessen:', slide: 'hat umgegrätscht:',
-  bounds: 'hat rausbefördert:', stamp: 'hat strafversetzt:', hammer: 'hat plattgequietscht:', airlock: 'hat ins All befördert:',
+  bounds: 'hat rausbefördert:', stamp: 'hat strafversetzt:', hammer: 'hat plattgequietscht:', airlock: 'hat ins All befördert:', crane: 'hat vor den Kran befördert:',
 };
 const SELF_VERBS: Record<string, string> = {
-  fall: 'ist abgestürzt', bounds: 'hat sich aus dem Staub gemacht', impact: 'hat sich selbst erledigt', explosion: 'hat sich gesprengt', drain: 'hat den Feueralarm verschlafen', host: 'wurde vom Host erledigt', deadline: 'hat die Deadline verpasst', airlock: 'wurde ins All gesaugt',
+  fall: 'ist abgestürzt', bounds: 'hat sich aus dem Staub gemacht', impact: 'hat sich selbst erledigt', explosion: 'hat sich gesprengt', drain: 'hat den Feueralarm verschlafen', host: 'wurde vom Host erledigt', deadline: 'hat die Deadline verpasst', airlock: 'wurde ins All gesaugt', crane: 'stand im Weg des Krans',
 };
 const HIT_WORDS: Record<string, [string, string]> = {
   boxer: ['POW!', '#ff6b6f'], prop: ['KLONK!', '#ffd53d'], shove: ['KLATSCH!', '#ffffff'], bowling: ['STRIKE!', '#7cf2e0'],
-  extinguisher: ['PFFFT!', '#ffffff'], plunger: ['PLOPP!', '#6cc4ff'], slide: ['GRÄTSCH!', '#ffffff'], taser: ['ZAPP!', '#ffe94a'], hammer: ['QUIETSCH!', '#ff9ad5'],
+  extinguisher: ['PFFFT!', '#ffffff'], plunger: ['PLOPP!', '#6cc4ff'], slide: ['GRÄTSCH!', '#ffffff'], taser: ['ZAPP!', '#ffe94a'], hammer: ['QUIETSCH!', '#ff9ad5'], crane: ['WUMMS!', '#ffc53d'],
 };
 
 /** Banner, spoken words and small print of an announcement. */
@@ -64,6 +64,7 @@ export class Session {
   private dark = false;
   private lastSecond = 0;
   private airlockStage = '';
+  private swingPass = 0;
   private readonly effects: Effects;
   private readonly viewModel = new ViewModel();
   private level: Level;
@@ -89,6 +90,8 @@ export class Session {
   private fovKick = 0;
   private thirdPerson = 0;
   private spectate = 0;
+  /** Seconds the camera has stayed on someone who is already out. */
+  private watchedOut = 0;
   /** Seconds the local player has been outside the arena. */
   private outside = 0;
   private lastFlags = new Map<number, number>();
@@ -128,6 +131,13 @@ export class Session {
 
     input.onClick = () => this.cycleSpectator();
     input.onEmote = (e) => this.net()?.send({ t: 'emote', e });
+    input.onShove = () => {
+      if (this.replica.latest?.self?.haunt !== 0) return;
+      // Nothing to drop on someone who is already out: look at the next one first.
+      if (this.watching(this.spectate)) this.net()?.send({ t: 'haunt', target: this.spectate });
+      else this.cycleSpectator();
+    };
+    input.onNumber = (i) => this.vote(i);
     input.onUnlock = () => {
       if (this.inGame && this.replica.latest?.match.phase !== 'matchEnd') this.ui.menu(true);
     };
@@ -258,6 +268,7 @@ export class Session {
         if (e.source === 'hammer') this.audio.play('squeak', e.pos);
         else if (e.source === 'boxer' || e.source === 'prop' || e.source === 'bowling' || e.source === 'explosion') this.audio.play('punch', e.pos, e.damage / 22);
         else if (e.source === 'shove' || e.source === 'slide') this.audio.play('bonk', e.pos, 0.6);
+        else if (e.source === 'crane') this.audio.play('boom', e.pos);
         if (mine(e.target)) {
           this.ui.hurt(e.damage);
           this.effects.shake(0.15 + e.damage / 80);
@@ -435,6 +446,24 @@ export class Session {
           this.audio.play('spawn');
         }
         break;
+      case 'goal': {
+        const team = TEAMS[e.team];
+        const scorer = this.ui.player(e.id)?.name;
+        const own = this.ui.player(this.myId)?.team;
+        this.ui.announce('TOOOR!', scorer ? `${scorer} trifft für Team ${team.name}` : `Punkt für Team ${team.name}`, own === e.team);
+        this.effects.word('TOR!', e.pos, team.color, 1.8);
+        this.effects.burst(e.pos, { count: 90, colors: [team.color, '#ffffff', '#ffd23f'], speed: 10, size: 0.12, life: 1.5, gravity: 9, drag: 1.2 });
+        this.audio.play('goal');
+        if (this.prefs.voice) this.audio.say('Tor!');
+        this.audio.play(own === e.team ? 'win' : 'lose');
+        break;
+      }
+      case 'haunt':
+        this.effects.burst(e.pos, { count: 22, colors: ['#d6b3f2', '#ffffff'], speed: 3, size: 0.12, life: 0.7, gravity: -2, soft: true });
+        this.effects.word('BUH!', e.pos, '#d6b3f2', 0.8);
+        this.audio.play('poof', e.pos);
+        if (mine(e.id)) this.ui.toast('👻 Banane abgeworfen');
+        break;
       case 'countdown':
         this.ui.banner(String(e.n), 0.95);
         this.audio.play('beep');
@@ -501,6 +530,20 @@ export class Session {
     }
   }
 
+  /** Returns true while a vote is open, so the number keys count as votes. */
+  vote(option: number): boolean {
+    const vote = this.replica.latest?.match.vote;
+    if (!this.inGame || !vote || !vote.options[option]) return false;
+    this.net()?.send({ t: 'vote', i: option });
+    this.ui.voted(option);
+    return true;
+  }
+
+  /** Whether this player is still in the round. */
+  private watching(id: number): boolean {
+    return (this.replica.latest?.players ?? []).some((p) => p.id === id && (p.f & PlayerFlag.Alive) !== 0);
+  }
+
   private cycleSpectator(): void {
     const self = this.replica.latest?.self;
     if (self?.alive) return;
@@ -535,12 +578,16 @@ export class Session {
       this.updateZone(snap);
       this.updateBomb(snap, dt, firstPerson);
       this.updateMarker(snap);
+      this.level.setGoals(snap.match.mode === 'ball');
+      this.updateSwing(this.replica.serverTime, true);
       this.level.update(this.time, snap.coffee, snap.boxes);
       this.setDark(snap.match.event === 'blackout');
       this.countDown(snap);
       this.updateAirlock(snap);
     } else {
       this.setDark(false);
+      this.level.setGoals(false);
+      this.updateSwing(this.time, false);
       this.orbitCamera();
       this.level.update(this.time, [0, 1, 2, 3], []);
     }
@@ -573,7 +620,10 @@ export class Session {
       const spectated = !self?.alive && !self?.ragdoll ? (this.ui.player(this.spectate)?.name ?? '') : '';
       const ticked = this.ui.hud(self ?? null, snap.match, this.replica.balance, this.input.locked, snap.match.mode === 'lms' ? spectated : '', this.boundsWarning(snap, dt), dt);
       if (ticked) this.audio.play('tick');
-      this.ui.scoreboard(this.input.scoreboard || snap.match.phase === 'roundEnd' || snap.match.phase === 'matchEnd', snap.match);
+      this.ui.brief(snap.match, this.replica.map.name);
+      this.ui.vote(snap.match);
+      // The vote takes the place of the scoreboard.
+      this.ui.scoreboard(!snap.match.vote && (this.input.scoreboard || snap.match.phase === 'roundEnd' || snap.match.phase === 'matchEnd'), snap.match);
       if (snap.match.phase === 'matchEnd' && this.input.locked) this.input.unlock();
     }
     this.audio.endFrame();
@@ -615,6 +665,17 @@ export class Session {
     const sky = this.dark ? (this.level.sky === '#cfe6f1' ? '#141c34' : '#04060f') : this.level.sky;
     (this.scene.background as THREE.Color).set(sky);
     this.scene.fog!.color.set(sky);
+  }
+
+  /** The crane load follows the clock; it can be heard coming past. */
+  private updateSwing(time: number, audible: boolean): void {
+    const swing = this.replica.map.swing;
+    this.level.setSwing(time);
+    if (!swing) return;
+    // Which half swing this is: it passes the middle at every change.
+    const pass = Math.floor(time / (swing.period / 2));
+    if (audible && pass !== this.swingPass) this.audio.play('whoosh', { x: swing.x, y: swing.y - swing.length, z: swing.z });
+    this.swingPass = pass;
   }
 
   /** Siren, flashing lamp and warning text of a door about to open. */
@@ -675,6 +736,12 @@ export class Session {
           }
         }
         focus = view;
+        // Long enough to see them tumble, then on to someone still standing.
+        this.watchedOut = this.watching(this.spectate) ? 0 : this.watchedOut + dt;
+        if (this.watchedOut > 1.5) {
+          this.watchedOut = 0;
+          this.cycleSpectator();
+        }
       }
       this.thirdPerson = Math.min(1, this.thirdPerson + dt * 4);
       this.fovKick = 0;
@@ -923,6 +990,10 @@ export class Session {
     } else if (snap.bomb?.holder && snap.bomb.holder !== this.myId) {
       at = carried(snap.bomb.holder, 2.8);
       icon = '💣';
+    } else if (snap.ball) {
+      const view = this.replica.viewProp(snap.ball);
+      if (view) at = { x: view.p[0], y: view.p[1] + 1.4, z: view.p[2] };
+      icon = '⚽';
     }
     if (!at || snap.match.phase !== 'playing') {
       this.ui.marker(null);

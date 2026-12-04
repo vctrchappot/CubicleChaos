@@ -49,7 +49,22 @@
       </div>
 
       <div class="panel" id="settings-card">
-        <h2>🎮 Das Match</h2>
+        <h2>🎮 Was wird gespielt?</h2>
+        <div class="segmented tiles kinds" data-setting="kind" role="group" aria-label="Spielart">
+          <button type="button" data-value="party"><i>🎉</i><span>Party<small>ein Klick, alles gemischt</small></span></button>
+          <button type="button" data-value="custom"><i>🎛️</i><span>Eigenes Match<small>alles selbst wählen</small></span></button>
+        </div>
+
+        <div data-kind="party" class="party-intro">
+          <p class="lineup" aria-hidden="true"><i>🥊</i><i>🧍</i><i>⚔️</i><i>☕</i><i>🪑</i><i>💣</i><i>⚽</i></p>
+          <ol>
+            <li>Modus und Karte wechseln von selbst.</li>
+            <li>Nach jeder Runde stimmt ihr ab, was als Nächstes kommt.</li>
+            <li>Wer am meisten Runden gewinnt, ist Büro-Champion. 🏆</li>
+          </ol>
+        </div>
+
+        <div data-kind="custom">
         <div class="segmented tiles modes" data-setting="mode" role="group" aria-label="Modus">
           <button type="button" data-value="ffa"><i>🥊</i>Free for All</button>
           <button type="button" data-value="lms"><i>🧍</i>Last Man Standing</button>
@@ -57,6 +72,7 @@
           <button type="button" data-value="mug"><i>☕</i>Goldene Tasse</button>
           <button type="button" data-value="chair"><i>🪑</i>Chefsessel</button>
           <button type="button" data-value="deadline"><i>💣</i>Deadline</button>
+          <button type="button" data-value="ball"><i>⚽</i>Büroball</button>
         </div>
         <p class="help" id="mode-help"></p>
         <div class="segmented tiles maps" data-setting="mapId" role="group" aria-label="Karte">
@@ -64,26 +80,29 @@
           <button type="button" data-value="office"><i>🏢</i>Etage 42</button>
           <button type="button" data-value="school"><i>🏫</i>Schulhaus</button>
           <button type="button" data-value="station"><i>🚀</i>Raum&shy;station</button>
+          <button type="button" data-value="construction"><i>🏗️</i>Baustelle</button>
           <button type="button" data-value="random"><i>❓</i>Zufall</button>
         </div>
+        </div>
         <div class="options">
-          <div class="field">
+          <div class="field" data-kind="party"><span>🔄 Runden</span><div class="stepper" data-setting="partyRounds" data-step="1"></div></div>
+          <div class="field" data-kind="custom">
             <span>⚡ Ereignisse</span>
             <div class="segmented" data-setting="events">
               <button type="button" data-value="on">An</button>
               <button type="button" data-value="off">Aus</button>
             </div>
           </div>
-          <div class="field">
+          <div class="field" data-kind="custom">
             <span>🎁 Glückskisten</span>
             <div class="segmented" data-setting="powerups">
               <button type="button" data-value="on">An</button>
               <button type="button" data-value="off">Aus</button>
             </div>
           </div>
-          <div class="field" data-only="ffa teams mug chair deadline"><span>🔄 Runden</span><div class="stepper" data-setting="rounds" data-step="1"></div></div>
-          <div class="field" data-only="lms"><span>🏆 Siege bis zum Titel</span><div class="stepper" data-setting="winsNeeded" data-step="1"></div></div>
-          <div class="field"><span id="time-label"></span><div class="stepper" data-setting="roundTime" data-step="15"></div></div>
+          <div data-kind="custom"><div class="field" data-only="ffa teams mug chair deadline ball"><span>🔄 Runden</span><div class="stepper" data-setting="rounds" data-step="1"></div></div></div>
+          <div data-kind="custom"><div class="field" data-only="lms"><span>🏆 Siege bis zum Titel</span><div class="stepper" data-setting="winsNeeded" data-step="1"></div></div></div>
+          <div class="field" data-kind="custom"><span id="time-label"></span><div class="stepper" data-setting="roundTime" data-step="15"></div></div>
           <div class="field"><span>🤖 Bots</span><div class="stepper" data-setting="bots" data-step="1"></div></div>
           <div class="field">
             <span>🧠 Bot-Stärke</span>
@@ -159,6 +178,12 @@
     <div id="gadgets"></div>
 
     <div id="announce"><strong></strong><span></span></div>
+    <div id="brief" hidden>
+      <i id="brief-icon"></i>
+      <strong id="brief-title"></strong>
+      <p id="brief-text"></p>
+      <span id="brief-where"></span>
+    </div>
     <div id="banner"></div>
     <div id="subbanner"></div>
     <div id="power" hidden>
@@ -180,6 +205,13 @@
         <thead><tr><th></th><th>Name</th><th>Punkte</th><th>KOs</th><th>Aus</th><th>Siege</th><th>Ping</th></tr></thead>
         <tbody id="score-body"></tbody>
       </table>
+    </div>
+  </section>
+  <section id="vote" hidden>
+    <div class="panel">
+      <h2>🗳️ Was kommt als Nächstes?</h2>
+      <div id="vote-options"></div>
+      <p id="vote-sub"></p>
     </div>
   </section>
   <div id="confetti" aria-hidden="true"></div>

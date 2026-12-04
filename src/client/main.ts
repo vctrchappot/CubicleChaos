@@ -49,6 +49,7 @@ const ui = new Ui(
       savePrefs(prefs);
       net?.send({ t: 'figure', figure });
     },
+    vote: (option) => session?.vote(option),
     resume: () => {
       ui.menu(false);
       input.lock();

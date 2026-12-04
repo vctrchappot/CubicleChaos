@@ -1,8 +1,8 @@
 # Cubicle Chaos
 
 Ein physikbasiertes Slapstick-Multiplayer-Spiel in der Ich-Perspektive für das lokale Netzwerk.
-Zwei bis zwölf Kolleginnen und Kollegen jagen sich durch ein Bürohochhaus, ein Schulhaus und eine
-Raumstation: mit
+Zwei bis zwölf Kolleginnen und Kollegen jagen sich durch ein Bürohochhaus, ein Schulhaus, eine
+Raumstation und eine Baustelle: mit
 Faustwerfer, Taser, Laubbläser, Bananenschalen und allem, was nicht festgeschraubt ist.
 
 Keine Konten, keine Cloud, keine Installation für Mitspielende: Eine Person startet den Server,
@@ -28,8 +28,8 @@ Freunde:     http://192.168.1.23:3000
 
 1. Du öffnest die erste Adresse, gibst deinen Namen ein.
 2. Alle anderen im selben LAN/WLAN öffnen die zweite.
-3. In der Lobby wählt jede Person eine Figur und zwei Gadgets. Du stellst Modus, Karte und Bots ein
-   und startest.
+3. In der Lobby wählt jede Person eine Figur und zwei Gadgets. Du lässt «Party» stehen und startest,
+   oder stellst unter «Eigenes Match» alles selbst ein.
 
 Nach `npm install` läuft alles ohne Internet.
 
@@ -72,6 +72,17 @@ beitreten. Nicht ins Internet freigeben.
 
 ## Spielen
 
+### Party oder eigenes Match
+
+- **Party** (Voreinstellung): ein Klick, danach wechseln Modus und Karte von selbst. Nach jeder Runde
+  stimmen alle aus drei Vorschlägen ab (Tasten `1`, `2`, `3`); bei Gleichstand oder Schweigen
+  entscheidet das Los. Haben alle Menschen gewählt, geht es sofort weiter. Wer am Ende am meisten
+  Runden gewonnen hat, ist Büro-Champion (bei Gleichstand zählen die Punkte). Einstellbar sind nur
+  die Anzahl Runden (2 bis 12), Bots und Bot-Stärke; Rundenereignisse und Glückskisten sind an.
+- **Eigenes Match:** Modus, Karte, Ereignisse, Kisten, Runden und Rundenzeit frei wählbar.
+
+Vor jeder Runde erklärt eine kurze Karte in einem Satz, was zu tun ist.
+
 ### Steuerung
 
 | Taste | Aktion |
@@ -83,7 +94,7 @@ beitreten. Nicht ins Internet freigeben.
 | Linke Maustaste | Gadget benutzen; Gegenstand in der Hand aufladen und werfen |
 | Rechte Maustaste / `F` | Schubsen |
 | `E` | Gegenstand greifen oder fallen lassen |
-| `1`, `2`, `Q`, Mausrad | Gadget wechseln |
+| `1`, `2`, `Q`, Mausrad | Gadget wechseln; während der Abstimmung wählen `1`–`3` |
 | `3`, `4`, `5` | Emotes: Tanzen, Winken, Auslachen |
 | `Tab` | Punktestand |
 | `Esc` | Menü |
@@ -156,6 +167,10 @@ die Kisten abschalten; Dauer, Stärke und Häufigkeit stehen unter `powerups` in
   Alle paar Sekunden heult die Sirene, eine Schleuse geht auf und saugt Leute und Möbel ins All.
   Rettung: wegsprinten oder hinter eine Wand oder einen Pfeiler. Hineinschubsen zählt. Werte unter
   `airlock` in `config/balance.json`.
+- **Baustelle:** offener Platz mit Baugrube, Containern und Gerüsten auf zwei Etagen. Ein **Kran**
+  schwingt eine schwere Last quer über die Mitte und fegt weg, was im Weg steht. Man sieht sie
+  kommen; wer jemanden hineinschubst, bekommt den Rauswurf gutgeschrieben. Werte unter `crane` in
+  `config/balance.json`.
 
 Voreinstellung ist «Wechsel» (jede Runde die nächste Karte); wählbar sind auch eine feste Karte oder
 Zufall. Sind **Rundenereignisse** an (Voreinstellung), bringt jede Runde eines davon:
@@ -191,6 +206,16 @@ brechen sie ab, man ist dabei also verwundbar.
 - **Deadline:** Eine Person hat die tickende Deadline und ist etwas schneller. Berühren oder
   Treffen gibt sie weiter. Bei null scheidet aus, wer sie hat, alle anderen bekommen einen Punkt.
   Sich vorher rauswerfen zu lassen hilft nicht: Sie springt mit laufender Zeit weiter (`deadline`).
+- **Büroball:** Rot gegen Blau, ein riesiger Ball, zwei Tore. Greifen kann man ihn nicht, aber alles,
+  was drückt, bewegt ihn: Schubsen, Faustwerfer, Laubbläser, Hammer und mehr. Ein Tor zählt fürs
+  Team; wer den Ball zuletzt fürs eigene Team berührt hat, bekommt 3 Punkte. Fliegt der Ball aus
+  der Arena oder liegt er fest, kommt er zurück in die Mitte (`ball`).
+
+### Poltergeist
+
+Wer in Last Man Standing oder Deadline ausgeschieden ist, schaut nicht nur zu: Mit der rechten
+Maustaste (oder `F`) lässt sich alle paar Sekunden eine Banane über der beobachteten Person
+abwerfen. Die linke Maustaste wechselt zur nächsten Person (Werte unter `haunt`).
 
 Bots (drei Stärken) füllen leere Plätze oder dienen zum Üben allein.
 
@@ -275,7 +300,8 @@ kleiner Controller in `shared/movement.ts`, damit Client und Server exakt gleich
 Sprungkissen, Kaffee, Glückskisten, Wegpunkte für Bots, erlaubte Zonen mit `m.zone(…)`) und in
 `maps/index.ts` eintragen. `m.furniture(…)` setzt eine Kollisionsbox, die als Möbelmodell gezeichnet
 wird, `m.model(…)` reine Deko, `m.window(…)` unzerbrechliche Scheiben und `m.airlock(…)` eine
-Schleuse. Für die Lobby kommt ein Knopf in `index.html` dazu.
+Schleuse. Jede Karte braucht Spielfeld und Tore für Büroball (`m.ballField(…)`); `swing` hängt eine
+Kranlast auf. Für die Lobby kommt ein Knopf in `index.html` dazu.
 `tests/arena.test.ts` prüft jede Karte (Spawns frei, Wegpunkte erreichbar, Möbel stabil).
 
 **Neuer Glückskisten-Effekt:** Eintrag in `src/shared/powerups.ts`, Werte unter `powerups.effects` in
@@ -283,8 +309,9 @@ Schleuse. Für die Lobby kommt ein Knopf in `index.html` dazu.
 `server/game/powerups.ts`.
 
 **Neuer Modus:** `GameMode` in `src/server/game/modes/` implementieren, in `modes/index.ts`
-registrieren, `MODE_IDS` und `MODE_NAMES` in `protocol.ts` ergänzen, eine Rundenzeit in `room.ts`
-setzen und in der Lobby (`index.html`, `ui.ts`) anbieten.
+registrieren, `MODE_IDS`, `MODE_NAMES` und `ROUND_TIME` in `protocol.ts` ergänzen und in der Lobby
+sowie auf der Erklärkarte (`index.html`, `ui.ts`) anbieten. Die Party-Abstimmung nimmt ihn dann
+von selbst auf.
 
 **Neuer Gegenstand:** Typ und Kollisionsform in `content.ts`, Masse unter `props` in
 `balance.json`, Modell in `models.ts`.
@@ -294,7 +321,7 @@ setzen und in der Lobby (`index.html`, `ui.ts`) anbieten.
 ```bash
 npm run dev         # baut bei Änderungen neu und startet den Server neu
 npm run typecheck
-npm test            # Gadgets, Umgebung, ganze Bot-Matches, Vorhersage unter Latenz, Netzwerk
+npm test            # Gadgets, Umgebung, ganze Bot-Matches, Party, Vorhersage unter Latenz, Netzwerk
 ```
 
 ## Assets

@@ -20,6 +20,8 @@ function holdPoint(game: Game, p: Player): V3 {
 }
 
 export function grabProp(game: Game, p: Player, prop: Prop, mode: 'hands' | 'gravity'): void {
+  // Nobody picks up the Büroball.
+  if (prop.type === 'bigball') return;
   prop.held = p.id;
   prop.owner = p.id;
   prop.ownerTime = game.time;

@@ -1,11 +1,12 @@
 import { CollisionWorld } from '../world.ts';
+import { construction } from './construction.ts';
 import { office } from './office.ts';
 import { school } from './school.ts';
 import { station } from './station.ts';
 import type { GameMap } from './types.ts';
 
 /** Register new arenas here. */
-export const MAPS: Record<string, GameMap> = { office, school, station };
+export const MAPS: Record<string, GameMap> = { office, school, station, construction };
 
 /** Lobby choices that are not a single arena. */
 export const MAP_ROTATE = 'rotate';

@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { Decoration, GameMap, MapBox, Material } from '../../shared/maps/types.ts';
+import type { Decoration, GameMap, Goal, MapBox, Material, Swing } from '../../shared/maps/types.ts';
 import { makeRandom } from '../../shared/math.ts';
+import { swingAt } from '../../shared/swing.ts';
+import { TEAMS } from '../../shared/content.ts';
 import { model, modelGeometry } from './assets.ts';
-import { bake, box, cylinder, disposeTree, group, mat, painted, textTexture } from './build.ts';
+import { bake, box, cylinder, disposeTree, group, mat, sphere, painted, textTexture } from './build.ts';
 import { coffeeModel, itemModel } from './models.ts';
 import { shadedBox, solidLookup } from './shading.ts';
 import { skyline } from './skyline.ts';
@@ -246,6 +248,94 @@ function space(): THREE.Group {
   return group(stars(1400, 1.6, '#cfd8ff'), stars(220, 3, '#ffffff'), planet, moon, bake(group(...hull)));
 }
 
+/** Posts, crossbar and net of a Büroball goal in the colour of its defenders. */
+function goalFrame(goal: Goal, color: string): THREE.Group {
+  const depth = 1.1;
+  const half = goal.w / 2;
+  // Local -Z points into the field.
+  const parts: THREE.Object3D[] = [];
+  for (const side of [-1, 1]) {
+    parts.push(cylinder(0.09, 0.09, goal.h, color, side * half, goal.h / 2, 0), cylinder(0.05, 0.05, goal.h, color, side * half, goal.h / 2, depth));
+    parts.push(box(0.1, 0.1, depth, color, side * half, goal.h, depth / 2), box(0.1, 0.1, depth, color, side * half, 0.05, depth / 2));
+  }
+  parts.push(box(goal.w + 0.18, 0.16, 0.16, color, 0, goal.h, 0), box(goal.w, 0.08, 0.08, color, 0, goal.h, depth), box(goal.w, 0.012, 0.16, color, 0, 0.006, 0));
+  const cord = '#f4f2ff';
+  for (let x = -half; x <= half + 0.01; x += goal.w / 10) parts.push(box(0.02, goal.h, 0.02, cord, x, goal.h / 2, depth), box(0.02, 0.02, depth, cord, x, goal.h, depth / 2));
+  for (let y = 0.3; y < goal.h; y += 0.3) parts.push(box(goal.w, 0.02, 0.02, cord, 0, y, depth), box(0.02, 0.02, depth, cord, -half, y, depth / 2), box(0.02, 0.02, depth, cord, half, y, depth / 2));
+  const g = bake(group(...parts));
+  g.position.set(goal.x, goal.y, goal.z);
+  g.rotation.y = Math.atan2(-goal.nx, -goal.nz);
+  return g;
+}
+
+/** The rope and the load of the crane, plus the shadow that gives it away. */
+function craneLoad(swing: Swing): { arm: THREE.Group; shadow: THREE.Mesh } {
+  const r = swing.radius;
+  const load = group(sphere(r, '#4c5366', 0, 0, 0, 3), cylinder(0.2, 0.26, 0.3, '#2f3542', 0, r, 0));
+  for (const [rx, ry] of [[Math.PI / 2, 0], [0, 0], [0, Math.PI / 2]] as const) {
+    const stripe = new THREE.Mesh(new THREE.TorusGeometry(r * 0.99, 0.07, 8, 40), mat('#ffc53d'));
+    stripe.rotation.set(rx, ry, 0);
+    load.add(stripe);
+  }
+  const baked = bake(load);
+  baked.position.y = -swing.length;
+  const rope = cylinder(0.05, 0.05, swing.length - r, '#2f3542', 0, -(swing.length - r) / 2, 0);
+  const arm = group(rope, baked);
+  arm.position.set(swing.x, swing.y, swing.z);
+  const shadow = new THREE.Mesh(new THREE.CircleGeometry(r * 1.05, 28), new THREE.MeshBasicMaterial({ color: '#221a3a', transparent: true, opacity: 0.35, depthWrite: false }));
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.set(swing.x, 0.03, swing.z);
+  return { arm, shadow };
+}
+
+/** Everything around the building site: ground, half finished houses and the crane itself. */
+function site(d: Decoration, swing: Swing | undefined): THREE.Group {
+  const random = makeRandom(53);
+  const parts: THREE.Object3D[] = [box(260, 0.4, 260, '#b79f7d', 0, -6.8, 0)];
+  // The excavation around the slab on which the site stands.
+  parts.push(box(52, 6, 0.4, '#8a6a4a', 0, -3.6, -19.2), box(52, 6, 0.4, '#8a6a4a', 0, -3.6, 19.2), box(0.4, 6, 38, '#8a6a4a', -26.2, -3.6, 0), box(0.4, 6, 38, '#8a6a4a', 26.2, -3.6, 0));
+  const tints = ['#c9cdd6', '#e0a589', '#9fc3d8', '#d8cf9a', '#b9b0d4'];
+  for (let i = 0; i < 26; i++) {
+    const angle = (i / 26) * Math.PI * 2 + random() * 0.15;
+    const distance = 48 + random() * 38;
+    const x = Math.cos(angle) * distance;
+    const z = Math.sin(angle) * distance;
+    const w = 7 + random() * 7;
+    const floors = 2 + Math.floor(random() * 6);
+    const tint = tints[i % tints.length]!;
+    if (i % 4 === 0) {
+      // Still a skeleton.
+      for (let f = 0; f <= floors; f++) parts.push(box(w, 0.35, w, '#c3c6cc', x, -6.6 + f * 3, z));
+      for (const sx of [-1, 0, 1]) for (const sz of [-1, 1]) parts.push(box(0.4, floors * 3, 0.4, '#8e96a8', x + sx * w * 0.45, -6.6 + floors * 1.5, z + sz * w * 0.45));
+      continue;
+    }
+    parts.push(box(w, floors * 3, w, tint, x, -6.6 + floors * 1.5, z), box(w + 0.5, 0.4, w + 0.5, '#6e7488', x, -6.4 + floors * 3, z));
+    for (let f = 0; f < floors; f++) parts.push(box(w + 0.1, 1.2, w + 0.1, '#5b6a8c', x, -5 + f * 3, z));
+  }
+  // The crane: a lattice mast outside the hoarding and a jib reaching over the middle.
+  if (swing) {
+    const top = swing.y + 0.5;
+    const mastZ = -d.d! / 2 - 3.5;
+    const yellow = '#ffc53d';
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) parts.push(box(0.22, top + 7.5, 0.22, yellow, swing.x + sx * 0.8, (top + 1.5 - 6) / 2, mastZ + sz * 0.8));
+    for (let y = -5; y < top; y += 1.8) {
+      for (const sz of [-1, 1]) {
+        parts.push(box(1.6, 0.1, 0.1, yellow, swing.x, y, mastZ + sz * 0.8), box(0.1, 0.1, 1.6, yellow, swing.x + sz * 0.8, y, mastZ));
+        const brace = box(0.09, 2.4, 0.09, yellow, swing.x, y + 0.9, mastZ + sz * 0.8);
+        brace.rotation.z = 0.73;
+        parts.push(brace);
+      }
+    }
+    const end = swing.z + 3;
+    const reach = end - mastZ + 5;
+    for (const sx of [-1, 1]) parts.push(box(0.16, 0.16, reach, yellow, swing.x + sx * 0.45, top, end - reach / 2));
+    parts.push(box(0.16, 0.16, end - mastZ, yellow, swing.x, top + 1, (end + mastZ) / 2));
+    for (let z = mastZ; z < end; z += 1.5) parts.push(box(1, 0.09, 0.09, yellow, swing.x, top, z), box(0.08, 1.15, 0.08, yellow, swing.x, top + 0.5, z));
+    parts.push(box(1.8, 1.6, 2, '#8e96a8', swing.x, top, mastZ - 4), box(1.7, 1.5, 1.7, '#e5603f', swing.x, top + 0.9, mastZ), box(0.5, 0.35, 0.8, '#2f3542', swing.x, top - 0.2, swing.z));
+  }
+  return bake(group(...parts));
+}
+
 interface Door {
   pane: number;
   leaves: THREE.Object3D[];
@@ -267,9 +357,18 @@ export class Level {
   private readonly coffee: THREE.Group[] = [];
   private readonly mystery: THREE.Group[] = [];
   private readonly pads: THREE.Object3D[] = [];
+  private readonly goals = new THREE.Group();
+  private readonly swing: Swing | undefined;
+  private readonly crane: ReturnType<typeof craneLoad> | null;
 
   constructor(scene: THREE.Scene, map: GameMap) {
     scene.add(this.root);
+    for (const side of [0, 1] as const) this.goals.add(goalFrame(map.ball.goals[side], TEAMS[side].color));
+    this.goals.visible = false;
+    this.root.add(this.goals);
+    this.swing = map.swing;
+    this.crane = map.swing ? craneLoad(map.swing) : null;
+    if (this.crane) this.root.add(this.crane.arm, this.crane.shadow);
     this.sky = map.decorations.some((d) => d.kind === 'space') ? '#0a0e22' : '#cfe6f1';
     const solid = solidLookup(map.boxes);
     const surfaces = new Map<Material, ReturnType<typeof surface>>();
@@ -312,7 +411,10 @@ export class Level {
       this.panes[pane.glass] = m;
     }
 
-    for (const d of map.decorations) this.decorate(d);
+    for (const d of map.decorations) {
+      if (d.kind === 'site') this.root.add(site(d, map.swing));
+      else this.decorate(d);
+    }
     this.furnish(map.decorations);
     for (const spot of map.coffee) {
       const cup = bake(coffeeModel());
@@ -375,6 +477,20 @@ export class Level {
     holder.add(bulb, box(airlock.w + 0.5, 0.18, 0.42, '#33405e', 0, airlock.h + 0.02, 0));
     this.root.add(holder);
     this.doors.push({ pane: airlock.pane, leaves, lamp, width: half, open: 0, wantOpen: false });
+  }
+
+  /** Büroball only. */
+  setGoals(visible: boolean): void {
+    this.goals.visible = visible;
+  }
+
+  /** Moves the crane load to where it is at this server time. */
+  setSwing(time: number): void {
+    if (!this.crane) return;
+    const { pos, angle } = swingAt(this.swing!, time);
+    this.crane.arm.rotation.x = -angle;
+    this.crane.shadow.position.z = pos.z;
+    (this.crane.shadow.material as THREE.MeshBasicMaterial).opacity = Math.max(0.08, 0.5 - pos.y * 0.07);
   }
 
   /** Which door's lamp flashes, -1 for none. */

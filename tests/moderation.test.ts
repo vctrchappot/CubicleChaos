@@ -18,7 +18,7 @@ function lobby() {
 
 /** Starts a match and runs it until the round is live. */
 function play(room: Room, settings: Partial<MatchSettings> = {}) {
-  room.updateSettings({ events: 'off', powerups: 'off', ...settings });
+  room.updateSettings({ kind: 'custom', events: 'off', powerups: 'off', ...settings });
   room.startMatch(1);
   while (room.game!.phase === 'countdown') room.tick();
   return room.game!;

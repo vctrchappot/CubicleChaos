@@ -209,7 +209,7 @@ export function pushPropsWithPlayers(game: Game): void {
       const closing = (m.vx - v.x) * nx + (m.vz - v.z) * nz;
       if (closing <= 0) continue;
       const k = clamp(9 / prop.mass, 0.2, 1.1);
-      const lift = prop.type === 'ball' ? 1.5 : 0;
+      const lift = prop.type === 'ball' ? 1.5 : prop.type === 'bigball' ? 0.5 : 0;
       const next = { x: v.x + nx * closing * k, y: v.y + lift * k, z: v.z + nz * closing * k };
       prop.body.setLinvel(next, true);
       prop.prevVel = next;
