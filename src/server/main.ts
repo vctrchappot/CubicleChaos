@@ -66,7 +66,7 @@ const lines = [
     ? server.urls.map((url, i) => `  ${i === 0 ? 'Freunde:    ' : '  oder:     '} ${url}`)
     : ['  Keine Netzwerkadresse gefunden: Bist du mit einem LAN/WLAN verbunden?']),
   '',
-  '  Falls Windows fragt: Zugriff im privaten Netzwerk erlauben.',
+  '  Kommen die anderen nicht drauf? Meist blockiert die Firewall (siehe README).',
   '  Beenden mit Ctrl+C.',
   '',
 ];

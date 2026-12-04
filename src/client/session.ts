@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { DEFAULT_BALANCE } from '../shared/balance.ts';
+import { EVENTS } from '../shared/events.ts';
+import { insideMap } from '../shared/maps/index.ts';
 import type { GadgetId, PropType } from '../shared/content.ts';
 import { clamp, viewDir } from '../shared/math.ts';
 import type { V3 } from '../shared/math.ts';
@@ -26,9 +28,10 @@ const KO_VERBS: Record<string, string> = {
   banana: 'hat ausrutschen lassen:', pad: 'hat katapultiert:', plunger: 'hat abgepümpelt:', gravity: 'hat möbliert:',
   shove: 'hat weggeschubst:', prop: 'hat mit Büromaterial erledigt:', explosion: 'hat gesprengt:', bowling: 'hat umgekegelt:',
   fall: 'hat fliegen lassen:', impact: 'hat plattgemacht:', drain: 'hat ausgesessen:', slide: 'hat umgegrätscht:',
+  bounds: 'hat rausbefördert:',
 };
 const SELF_VERBS: Record<string, string> = {
-  fall: 'ist aus dem Fenster gefallen', impact: 'hat sich selbst erledigt', explosion: 'hat sich gesprengt', drain: 'hat den Feueralarm verschlafen',
+  fall: 'ist abgestürzt', bounds: 'hat sich aus dem Staub gemacht', impact: 'hat sich selbst erledigt', explosion: 'hat sich gesprengt', drain: 'hat den Feueralarm verschlafen',
 };
 const HIT_WORDS: Record<string, [string, string]> = {
   boxer: ['POW!', '#ff6b6f'], prop: ['KLONK!', '#ffd53d'], shove: ['KLATSCH!', '#ffffff'], bowling: ['STRIKE!', '#7cf2e0'],
@@ -62,6 +65,8 @@ export class Session {
   private fovKick = 0;
   private thirdPerson = 0;
   private spectate = 0;
+  /** Seconds the local player has been outside the arena. */
+  private outside = 0;
   private lastFlags = new Map<number, number>();
   private readonly prefs: Prefs;
   private readonly input: Input;
@@ -332,6 +337,7 @@ export class Session {
         if (e.type === 'start') {
           this.ui.banner('LOS!', 0.8);
           this.audio.play('go');
+          if (snap.match.event) this.ui.toast(`${EVENTS[snap.match.event].name}: ${EVENTS[snap.match.event].hint}`, 4);
         } else if (e.type === 'sudden') {
           this.ui.banner('FEUERALARM!', 2.5);
           this.audio.play('alarm');
@@ -340,6 +346,15 @@ export class Session {
         }
         break;
     }
+  }
+
+  /** The server decides; this only counts down along with it. */
+  private boundsWarning(snap: Snapshot, dt: number): string {
+    const m = this.replica.predicted;
+    const away = snap.match.phase === 'playing' && !!snap.self?.alive && !insideMap(this.replica.map, m.x, m.y, m.z);
+    this.outside = away ? this.outside + dt : 0;
+    if (this.outside < 0.2) return '';
+    return `Zurück in die Arena! ${Math.max(0, this.replica.balance.match.outOfBoundsGrace - this.outside).toFixed(1)}`;
   }
 
   // ---------------------------------------------------------------- simulation
@@ -442,7 +457,7 @@ export class Session {
 
     if (this.inGame && snap) {
       const spectated = !self?.alive && !self?.ragdoll ? (this.ui.player(this.spectate)?.name ?? '') : '';
-      this.ui.hud(self ?? null, snap.match, this.replica.balance, this.input.locked, snap.match.mode === 'lms' ? spectated : '', dt);
+      this.ui.hud(self ?? null, snap.match, this.replica.balance, this.input.locked, snap.match.mode === 'lms' ? spectated : '', this.boundsWarning(snap, dt), dt);
       this.ui.scoreboard(this.input.scoreboard || snap.match.phase === 'roundEnd' || snap.match.phase === 'matchEnd', snap.match);
       if (snap.match.phase === 'matchEnd' && this.input.locked) this.input.unlock();
     }

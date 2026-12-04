@@ -1,8 +1,8 @@
-// Converts selected models of the two source asset packs into assets/models.bin:
+// Converts selected models of the source asset packs into assets/models.bin:
 // flat-shaded, vertex-coloured triangles, already scaled and oriented for the game.
 // The game itself only needs that file; run this again after changing the list.
 //
-//   node tools/import-assets.mjs <unpacked Office Pack dir> <unpacked Ultimate Guns Pack dir>
+//   node tools/import-assets.mjs <Office Pack dir> <Ultimate Guns Pack dir> <Kenney Furniture Kit dir>
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -46,6 +46,25 @@ const OFFICE = [
   { name: 'exitsign', file: 'Fire Exit Sign/FireExitSign.fbx', size: [null, 0.42, null], yaw: 0 },
   // Gadget.
   { name: 'extinguisher', file: 'Fire Extinguisher/Extinguisher.obj', size: [null, 0.4, null], yaw: 0 },
+];
+
+/* Kenney "Furniture Kit" (CC0), used for the school. Its colours are already sRGB. */
+const school = (name, file, size, extra = {}) => ({ name, file: `Models/${file}.obj`, size, yaw: 0, space: 'srgb', ...extra });
+const KENNEY = [
+  school('bench', 'bench', [2, 0.5, 0.5]),
+  school('locker', 'bookcaseClosedDoors', [0.9, 1.9, 0.5], { recolor: { wood: '#4a7fb5', metal: '#d9dee6' } }),
+  school('pupildesk', 'table', [1.3, 0.75, 0.8]),
+  school('longtable', 'tableCross', [3.6, 0.78, 1.2]),
+  school('teacherdesk', 'desk', [2.2, 0.8, 1]),
+  school('counterbar', 'kitchenBar', [5, 1, 0.8], { recolor: { wood: '#e0795a' } }),
+  school('fridge', 'kitchenFridge', [0.9, 1.9, 0.8]),
+  school('bigshelf', 'bookcaseClosedWide', [2.4, 2, 0.5]),
+  school('staffsofa', 'loungeSofa', [2.6, 1, 1]),
+  school('coatrack', 'coatRackStanding', [null, 1.7, null]),
+  school('laptop', 'laptop', [0.45, null, null]),
+  school('books', 'books', [0.35, null, null]),
+  school('speaker', 'speaker', [null, 0.9, null]),
+  school('plantsmall', 'plantSmall2', [null, 0.4, null]),
 ];
 
 /*
@@ -230,16 +249,16 @@ function encode(entry, { positions, colors }) {
   };
 }
 
-const [officeDir, gunsDir] = process.argv.slice(2);
-if (!officeDir || !gunsDir) {
-  console.error('usage: node tools/import-assets.mjs <office pack dir> <guns pack dir>');
+const [officeDir, gunsDir, kenneyDir] = process.argv.slice(2);
+if (!officeDir || !gunsDir || !kenneyDir) {
+  console.error('usage: node tools/import-assets.mjs <office pack dir> <guns pack dir> <kenney furniture kit dir>');
   process.exit(1);
 }
 
 const models = {};
 const chunks = [];
 let offset = 0;
-for (const [dir, list] of [[officeDir, OFFICE], [gunsDir, GUNS]]) {
+for (const [dir, list] of [[officeDir, OFFICE], [gunsDir, GUNS], [kenneyDir, KENNEY]]) {
   for (const entry of list) {
     const { meta, positions, colors } = encode(entry, load(dir, entry));
     models[entry.name] = { offset, ...meta };

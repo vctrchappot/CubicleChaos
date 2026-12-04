@@ -14,7 +14,7 @@
   <section id="join" class="screen">
     <form class="card join-card" id="join-form">
       <h1>Cubicle<br>Chaos</h1>
-      <p class="muted">Büroschlacht auf Etage 42. Ohne Blut, mit viel Bananenschale.</p>
+      <p class="muted">Büroschlacht und Pausenkrieg. Ohne Blut, mit viel Bananenschale.</p>
       <label for="name">Dein Spitzname</label>
       <input id="name" maxlength="18" autocomplete="off" placeholder="z.B. Praktikant Pesche" required>
       <button class="primary" type="submit">Rein ins Büro</button>
@@ -47,6 +47,22 @@
           </div>
         </div>
         <p class="muted small" id="mode-help"></p>
+        <div class="field">
+          <span>Karte</span>
+          <div class="segmented" data-setting="mapId">
+            <button type="button" data-value="rotate">Wechsel</button>
+            <button type="button" data-value="office">Etage 42</button>
+            <button type="button" data-value="school">Schulhaus</button>
+            <button type="button" data-value="random">Zufall</button>
+          </div>
+        </div>
+        <div class="field">
+          <span>Rundenereignisse</span>
+          <div class="segmented" data-setting="events">
+            <button type="button" data-value="on">An</button>
+            <button type="button" data-value="off">Aus</button>
+          </div>
+        </div>
         <div class="field" data-only="ffa"><span>Runden</span><div class="stepper" data-setting="rounds" data-step="1"></div></div>
         <div class="field" data-only="lms"><span>Rundensiege bis zum Sieg</span><div class="stepper" data-setting="winsNeeded" data-step="1"></div></div>
         <div class="field"><span id="time-label">Rundenzeit (s)</span><div class="stepper" data-setting="roundTime" data-step="15"></div></div>

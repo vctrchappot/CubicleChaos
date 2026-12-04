@@ -1,8 +1,8 @@
 # Cubicle Chaos
 
 Ein physikbasiertes Slapstick-Multiplayer-Spiel in der Ich-Perspektive für das lokale Netzwerk.
-Zwei bis zwölf Kolleginnen und Kollegen jagen sich durch «Etage 42»: mit Faustwerfer, Taser,
-Laubbläser, Bananenschalen und allem, was nicht festgeschraubt ist.
+Zwei bis zwölf Kolleginnen und Kollegen jagen sich durch ein Bürohochhaus und ein Schulhaus: mit
+Faustwerfer, Taser, Laubbläser, Bananenschalen und allem, was nicht festgeschraubt ist.
 
 Keine Konten, keine Cloud, keine Installation für Mitspielende: Eine Person startet den Server,
 alle anderen öffnen eine Adresse im Browser.
@@ -27,7 +27,7 @@ Freunde:     http://192.168.1.23:3000
 
 1. Du öffnest die erste Adresse, gibst deinen Namen ein.
 2. Alle anderen im selben LAN/WLAN öffnen die zweite.
-3. In der Lobby wählt jede Person zwei Gadgets. Du stellst Modus und Bots ein und startest.
+3. In der Lobby wählt jede Person zwei Gadgets. Du stellst Modus, Karte und Bots ein und startest.
 
 Nach `npm install` läuft alles ohne Internet.
 
@@ -47,7 +47,18 @@ kopieren und dort mit `node server.mjs` starten, ohne `npm install`.
 
 ### Wenn die anderen nicht draufkommen
 
-- Windows fragt beim ersten Start nach der Firewall: **Private Netzwerke** erlauben.
+- Fragt Windows beim ersten Start nach der Firewall: Zugriff erlauben.
+- Windows fragt nicht immer, sondern blockiert teils stillschweigend (vor allem, wenn das Netz als
+  «Öffentlich» gilt). Dann in einer PowerShell **als Administrator** den Port für das eigene Subnetz
+  freigeben:
+
+  ```powershell
+  New-NetFirewallRule -DisplayName "Cubicle Chaos" -Direction Inbound -Protocol TCP -LocalPort 3000 -RemoteAddress LocalSubnet -Action Allow
+  # später wieder entfernen:
+  Remove-NetFirewallRule -DisplayName "Cubicle Chaos"
+  ```
+
+  An Schul- oder Firmennetzen vorher klären, ob das erlaubt ist.
 - Auf Firmenrechnern kann die Firewall eingehende Verbindungen zentral sperren. Dann braucht es
   eine Freigabe durch die IT oder einen anderen Host-Rechner.
 - Gäste-WLANs trennen Geräte oft voneinander («Client Isolation»).
@@ -82,6 +93,9 @@ Treffer kosten Nerven. Je weniger du hast, desto weiter fliegst du. Wer keine Ne
 ist raus; wer aus dem Fenster, in den Liftschacht oder von der Dachterrasse fliegt, sofort.
 Kaffeetassen geben Nerven zurück.
 
+Auch wer sich an Orte ausserhalb der Arena mogelt (Dach, Aussensimse), ist raus: Es erscheint
+«Zurück in die Arena!», nach 1,5 Sekunden ist Schluss.
+
 Gegen Dauerbetäubung: Ragdolls sind zeitlich begrenzt, nach dem Aufstehen ist man kurz geschützt
 (kein neues Ragdoll, weniger Rückstoss), und frisch am Platz ist man kurz unverwundbar, bis man
 selbst angreift.
@@ -101,6 +115,16 @@ selbst angreift.
 
 Dazu immer die Hände: greifen, werfen, schubsen. Gewicht und Tempo eines Gegenstands bestimmen die
 Wirkung. Gasflaschen explodieren, der Wasserspender hinterlässt eine rutschige Pfütze, Glas bricht.
+
+### Karten und Rundenereignisse
+
+- **Etage 42:** Grossraumbüro mit Galerien, Liftschacht und Dachterrasse.
+- **Schulhaus:** Turnhalle mit nie fertig gebautem Hallenbad und Trampolinen, Schulzimmer, Mensa,
+  Pausenbalkon.
+
+Voreinstellung ist «Wechsel» (jede Runde die andere Karte); wählbar sind auch eine feste Karte oder
+Zufall. Sind **Rundenereignisse** an (Voreinstellung), bringt jede Runde eines davon:
+Mondschwerkraft, Bananenregen oder frisch gebohnerten Boden.
 
 ### Modi
 
@@ -128,6 +152,7 @@ Schlüssel oder falsche Typen werden beim Start gemeldet und ignoriert.
 ```
 src/shared/    von Client und Server genutzt
   movement.ts    deterministische Spielerbewegung (Vorhersage = Serverrechnung)
+  events.ts      Rundenereignisse
   world.ts       statische Kollision (Boxen, Glas) und Raycasts
   protocol.ts    alle Netzwerknachrichten
   content.ts     Namen, Farben und Kollisionsformen von Gadgets und Gegenständen
@@ -169,9 +194,10 @@ kleiner Controller in `shared/movement.ts`, damit Client und Server exakt gleich
    `session.ts` und `audio.ts`.
 
 **Neue Map:** Datei in `src/shared/maps/` mit dem `MapBuilder` anlegen (Boxen, Glas, Möbel, Spawns,
-Sprungkissen, Kaffee, Wegpunkte für Bots) und in `maps/index.ts` eintragen. `m.furniture(…)` setzt
-eine Kollisionsbox, die als Möbelmodell gezeichnet wird, `m.model(…)` reine Deko. Zur Auswahl in der
-Lobby braucht es zusätzlich ein Bedienelement; bisher gibt es nur eine Arena.
+Sprungkissen, Kaffee, Wegpunkte für Bots, erlaubte Zonen mit `m.zone(…)`) und in
+`maps/index.ts` eintragen. `m.furniture(…)` setzt eine Kollisionsbox, die als Möbelmodell gezeichnet
+wird, `m.model(…)` reine Deko. Für die Lobby kommt ein Knopf in `index.html` dazu.
+`tests/arena.test.ts` prüft jede Karte (Spawns frei, Wegpunkte erreichbar, Möbel stabil).
 
 **Neuer Modus:** `GameMode` in `src/server/game/modes/` implementieren, in `modes/index.ts`
 registrieren, `ModeId` in `protocol.ts` ergänzen, in `Room.updateSettings` zulassen und in der Lobby
@@ -191,7 +217,9 @@ npm test            # Gadgets, Umgebung, ganze Bot-Matches, Vorhersage unter Lat
 ## Assets
 
 Möbel, Büroartikel und die Körper der Gadgets stammen aus zwei Paketen («Office Pack» und
-«Ultimate Guns Pack»). Figuren, Arena, übrige Modelle, Effekte und Töne entstehen im Code.
+«Ultimate Guns Pack»), die Schulmöbel aus dem
+[Furniture Kit von Kenney](https://kenney.nl/assets/furniture-kit) (CC0, bezogen über OpenGameArt).
+Figuren, Arenen, übrige Modelle, Effekte und Töne entstehen im Code.
 Die Waffenmodelle dienen nur als bunt lackierte Spielzeugkörper mit eigenen Aufsätzen; es gibt
 weder Patronen noch Gewalt.
 
@@ -200,10 +228,10 @@ Vertexfarben, passend skaliert). Das Spiel braucht nur diese Datei. Neu erzeugen
 Auswahl im Skript geändert wurde:
 
 ```bash
-node tools/import-assets.mjs <entpacktes Office Pack> <entpacktes Ultimate Guns Pack>
+node tools/import-assets.mjs <Office Pack> <Ultimate Guns Pack> <Kenney Furniture Kit>   # entpackte Ordner
 ```
 
-**Lizenzen prüfen:** Den beiden Archiven lagen keine Lizenz- oder Quellenangaben bei. Vor einer
+**Lizenzen prüfen:** Den Archiven «Office Pack» und «Ultimate Guns Pack» lagen keine Lizenz- oder Quellenangaben bei. Vor einer
 Veröffentlichung oder Weitergabe müssen Herkunft und Bedingungen (allenfalls Namensnennung) geklärt
 werden.
 

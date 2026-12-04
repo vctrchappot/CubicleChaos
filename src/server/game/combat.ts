@@ -142,7 +142,7 @@ export function updateRagdoll(game: Game, p: Player, dt: number): void {
 
   // A sudden velocity change (beyond gravity) is an impact.
   const dvx = vel.x - rag.prevVel.x;
-  const dvy = vel.y - rag.prevVel.y + game.balance.movement.gravity * dt;
+  const dvy = vel.y - rag.prevVel.y + game.movement.gravity * dt;
   const dvz = vel.z - rag.prevVel.z;
   const impact = Math.hypot(dvx, dvy, dvz);
   if (impact > c.impactMinDeltaV && game.time - rag.lastBonk > 0.2) {

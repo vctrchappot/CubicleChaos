@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type { Balance } from '../shared/balance.ts';
 import { PLAYER_COLORS } from '../shared/content.ts';
-import { MAPS } from '../shared/maps/index.ts';
+import { MAPS, MAP_RANDOM, MAP_ROTATE } from '../shared/maps/index.ts';
 import { MAX_PLAYERS, PROTOCOL_VERSION } from '../shared/protocol.ts';
 import type { ClientMessage, InputCmd, LobbyPlayer, Loadout, MatchSettings, Phase, ServerMessage } from '../shared/protocol.ts';
 import { BOT_NAMES, createBot } from './game/bots.ts';
@@ -37,7 +37,7 @@ const BACKPRESSURE_LIMIT = 512 * 1024;
 const DEFAULT_ROUND_TIME = { ffa: 80, lms: 60 } as const;
 
 export const DEFAULT_SETTINGS: MatchSettings = {
-  mode: 'ffa', mapId: 'office', rounds: 3, winsNeeded: 3, roundTime: 80, bots: 0, botSkill: 'normal',
+  mode: 'ffa', mapId: MAP_ROTATE, events: 'on', rounds: 3, winsNeeded: 3, roundTime: 80, bots: 0, botSkill: 'normal',
 };
 
 const int = (value: unknown, min: number, max: number, fallback: number): number =>
@@ -220,7 +220,8 @@ export class Room {
       : s.roundTime;
     this.settings = {
       mode: patch.mode === 'ffa' || patch.mode === 'lms' ? patch.mode : s.mode,
-      mapId: patch.mapId && Object.hasOwn(MAPS, patch.mapId) ? patch.mapId : s.mapId,
+      mapId: patch.mapId && (Object.hasOwn(MAPS, patch.mapId) || patch.mapId === MAP_ROTATE || patch.mapId === MAP_RANDOM) ? patch.mapId : s.mapId,
+      events: patch.events === 'on' || patch.events === 'off' ? patch.events : s.events,
       rounds: int(patch.rounds, 1, 10, s.rounds),
       winsNeeded: int(patch.winsNeeded, 1, 10, s.winsNeeded),
       roundTime: int(patch.roundTime, 30, 300, roundTime),

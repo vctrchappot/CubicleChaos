@@ -65,6 +65,8 @@ export interface Player {
   charging: boolean;
   shoveCd: number;
   respawnTimer: number;
+  /** Seconds spent outside the arena. */
+  outside: number;
   /** Remaining time the eliminated body stays in the world. */
   bodyTimer: number;
   reel: { point: V3; time: number; item: number } | null;

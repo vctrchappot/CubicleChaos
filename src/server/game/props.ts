@@ -153,7 +153,7 @@ export function updateProps(game: Game, dt: number): void {
     const vel = prop.body.linvel();
     const impact = Math.hypot(
       vel.x - prop.prevVel.x,
-      vel.y - prop.prevVel.y + game.balance.movement.gravity * dt,
+      vel.y - prop.prevVel.y + game.movement.gravity * dt,
       vel.z - prop.prevVel.z,
     );
     prop.prevVel = vel;

@@ -7,7 +7,7 @@ export class MapBuilder {
   readonly map: GameMap;
 
   constructor(id: string, name: string, killY: number) {
-    this.map = { id, name, killY, boxes: [], glass: [], props: [], spawns: [], pads: [], coffee: [], waypoints: [], decorations: [] };
+    this.map = { id, name, killY, playable: [], colors: {}, boxes: [], glass: [], props: [], spawns: [], pads: [], coffee: [], waypoints: [], decorations: [] };
   }
 
   /** Adds a box from its corner ranges. */
@@ -52,6 +52,24 @@ export class MapBuilder {
       if (axis === 'x') this.glass(g0, g1, y0, y1, at - thick / 2, at + thick / 2);
       else this.glass(at - thick / 2, at + thick / 2, y0, y1, g0, g1);
     }
+  }
+
+  /** Marks a volume players may be in. */
+  zone(x0: number, x1: number, y0: number, y1: number, z0: number, z1: number): void {
+    this.map.playable.push({ x0, x1, y0, y1, z0, z1 });
+  }
+
+  /** Outer wall made of glass: sill, lower windows, beam, upper windows, top beam. */
+  facade(axis: 'x' | 'z', from: number, to: number, at: number, ceiling: number): void {
+    const band = (y0: number, y1: number) => {
+      if (axis === 'x') this.box('wall', from, to, y0, y1, at - 0.15, at + 0.15);
+      else this.box('wall', at - 0.15, at + 0.15, y0, y1, from, to);
+    };
+    band(0, 0.35);
+    this.glassRow(axis, from, to, at, 0.35, 3.3, 3.4, 0.3);
+    band(3.3, 3.9);
+    this.glassRow(axis, from, to, at, 3.9, 6.8, 3.4, 0.3);
+    band(6.8, ceiling);
   }
 
   /** Solid staircase. `dir` is the direction in which the stairs climb. */

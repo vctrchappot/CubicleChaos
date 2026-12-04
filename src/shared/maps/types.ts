@@ -4,7 +4,7 @@ import type { Box } from '../world.ts';
 
 export type Material =
   | 'floor' | 'carpet' | 'wall' | 'trim' | 'desk' | 'partition' | 'stair' | 'ceiling'
-  | 'counter' | 'rack' | 'metal' | 'hazard' | 'terrace' | 'wood' | 'sofa' | 'accent';
+  | 'counter' | 'rack' | 'metal' | 'hazard' | 'terrace' | 'wood' | 'sofa' | 'accent' | 'court' | 'mat' | 'line';
 
 export interface MapBox extends Box {
   mat: Material;
@@ -38,7 +38,7 @@ export interface Waypoint extends V3 {
 }
 
 export interface Decoration {
-  kind: 'lamp' | 'sign' | 'rug' | 'whiteboard' | 'model' | 'city';
+  kind: 'lamp' | 'sign' | 'rug' | 'whiteboard' | 'model' | 'hoop' | 'city';
   x: number; y: number; z: number;
   w?: number; h?: number; d?: number;
   /** Facing. For signs 0 faces +Z; for models 0 keeps the imported orientation. */
@@ -54,6 +54,10 @@ export interface GameMap {
   name: string;
   /** Falling below this height eliminates a player. */
   killY: number;
+  /** Where players are allowed to be (feet position). Staying outside eliminates. */
+  playable: Box[];
+  /** Per-map tint of the box materials. */
+  colors: Partial<Record<Material, string>>;
   boxes: MapBox[];
   glass: GlassPane[];
   props: PropSpawn[];

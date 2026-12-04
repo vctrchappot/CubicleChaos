@@ -1,9 +1,10 @@
 import type { Balance } from './balance.ts';
 import type { GadgetId } from './content.ts';
+import type { EventId } from './events.ts';
 import type { V3 } from './math.ts';
 import type { MoveState } from './movement.ts';
 
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 export const TICK_RATE = 60;
 export const TICK = 1 / TICK_RATE;
 /** Snapshots are sent every n-th simulation tick. */
@@ -16,7 +17,10 @@ export type Loadout = [GadgetId, GadgetId];
 
 export interface MatchSettings {
   mode: ModeId;
+  /** An arena id, 'rotate' (changes every round) or 'random'. */
   mapId: string;
+  /** Random round events. */
+  events: 'on' | 'off';
   /** FFA: number of rounds. */
   rounds: number;
   /** LMS: round wins needed. */
@@ -133,6 +137,8 @@ export interface MatchSnap {
   totalRounds: number;
   suddenDeath: boolean;
   winners: number[];
+  /** Twist of the current round. */
+  event: EventId | null;
 }
 
 export interface Snapshot {
@@ -149,7 +155,7 @@ export interface Snapshot {
   events: GameEvent[];
 }
 
-export type HitSource = GadgetId | 'shove' | 'prop' | 'explosion' | 'bowling' | 'fall' | 'impact' | 'drain' | 'slide';
+export type HitSource = GadgetId | 'shove' | 'prop' | 'explosion' | 'bowling' | 'fall' | 'impact' | 'drain' | 'slide' | 'bounds';
 
 export type GameEvent =
   | { k: 'hit'; target: number; attacker: number; source: HitSource; damage: number; pos: V3; ragdoll: boolean }

@@ -1,7 +1,9 @@
 import type { Balance } from '../../shared/balance.ts';
 import { GADGET_IDS } from '../../shared/content.ts';
 import type { PropType } from '../../shared/content.ts';
-import { createCollisionWorld, getMap } from '../../shared/maps/index.ts';
+import { EVENT_IDS, movementFor } from '../../shared/events.ts';
+import type { EventId } from '../../shared/events.ts';
+import { MAPS, MAP_RANDOM, MAP_ROTATE, createCollisionWorld, getMap, insideMap } from '../../shared/maps/index.ts';
 import type { GameMap, LaunchPad } from '../../shared/maps/types.ts';
 import { add, clamp, makeRandom, round, scale, v3, viewDir } from '../../shared/math.ts';
 import { Button, createMoveState, heightOf, stepMovement } from '../../shared/movement.ts';
@@ -16,7 +18,7 @@ import type { BotBrain } from './bots.ts';
 import { applyHit, knockOut, removeRagdoll, updateRagdoll, wriggle } from './combat.ts';
 import { GADGET_BEHAVIOURS } from './gadgets/index.ts';
 import { dropCarried, updateCarried, updateHands } from './hands.ts';
-import { updateItems, updateReel } from './items.ts';
+import { spawnItem, updateItems, updateReel } from './items.ts';
 import { MODES } from './modes/index.ts';
 import type { GameMode } from './modes/index.ts';
 import { Physics } from './physics.ts';
@@ -45,9 +47,13 @@ export function sanitizeLoadout(value: unknown): Loadout {
 export class Game {
   readonly balance: Balance;
   readonly settings: MatchSettings;
-  readonly map: GameMap;
-  readonly world: CollisionWorld;
-  readonly physics: Physics;
+  map!: GameMap;
+  world!: CollisionWorld;
+  physics!: Physics;
+  /** Movement values including the current round event. */
+  movement: Balance['movement'];
+  event: EventId | null = null;
+  private bananaTimer = 0;
   readonly mode: GameMode;
   readonly random: () => number;
 
@@ -74,14 +80,33 @@ export class Game {
   constructor(balance: Balance, settings: MatchSettings, seed = Date.now()) {
     this.balance = balance;
     this.settings = settings;
-    this.map = getMap(settings.mapId);
-    this.world = createCollisionWorld(this.map);
-    this.physics = new Physics(this.map, balance.movement.gravity);
+    this.movement = balance.movement;
     this.mode = MODES[settings.mode];
     this.random = makeRandom(seed);
+    const ids = Object.keys(MAPS);
+    const anyMap = settings.mapId === MAP_RANDOM || settings.mapId === MAP_ROTATE;
+    this.loadMap(getMap(anyMap ? ids[Math.floor(this.random() * ids.length)]! : settings.mapId));
+  }
+
+  /** Builds the world for an arena, replacing the previous one. */
+  private loadMap(map: GameMap): void {
+    this.physics?.free();
+    this.map = map;
+    this.world = createCollisionWorld(map);
+    this.physics = new Physics(map, this.movement.gravity);
+    this.props.clear();
+    this.changedProps.clear();
+    this.items.clear();
+    // Pane numbers belong to the old arena, and so do the bots' routes.
+    this.events = this.events.filter((e) => e.k !== 'glass');
+    for (const p of this.players.values()) {
+      if (!p.bot) continue;
+      p.bot.path = [];
+      p.bot.repath = 0;
+    }
     this.map.props.forEach((spawn, index) => {
       const type = spawn.type as PropType;
-      const params = balance.props[type];
+      const params = this.balance.props[type];
       const { body, collider } = this.physics.createProp(type, params, spawn, spawn.yaw);
       const prop: Prop = {
         id: index + 1, type, spawn, body, collider, mass: params.mass, held: 0, owner: 0, ownerTime: -100,
@@ -112,7 +137,7 @@ export class Game {
       move: createMoveState(0, 1, 0), yaw: 0, pitch: 0, slot: 0, nerves: this.balance.combat.maxNerves,
       alive: false, ragdoll: null, immunity: 0, protection: 0, lastHit: null, lastDamage: -100,
       gadgets: this.createGadgets(loadout), carry: 0, carryMode: 'hands', carryTime: 0, charge: 0, charging: false,
-      shoveCd: 0, respawnTimer: 0, bodyTimer: 0, reel: null, inputs: [], inputCredit: 0, starve: 0,
+      shoveCd: 0, respawnTimer: 0, outside: 0, bodyTimer: 0, reel: null, inputs: [], inputCredit: 0, starve: 0,
       prevButtons: 0, firing: false, ack: 0, history: [], contact: new Map(),
       stats: { score: 0, roundScore: 0, kos: 0, deaths: 0, wins: 0 },
     };
@@ -214,6 +239,7 @@ export class Game {
     p.shoveCd = 0;
     p.bodyTimer = 0;
     p.respawnTimer = 0;
+    p.outside = 0;
     p.slot = clamp(p.slot, 0, 1);
     this.emit({ k: 'spawn', id: p.id, pos: v3(p.move.x, p.move.y, p.move.z) });
   }
@@ -241,6 +267,9 @@ export class Game {
       removeRagdoll(this, p);
       p.alive = false;
     }
+    const ids = Object.keys(MAPS);
+    if (this.settings.mapId === MAP_ROTATE && this.round > 1) this.loadMap(getMap(ids[(ids.indexOf(this.map.id) + 1) % ids.length]!));
+    this.chooseEvent();
     for (const id of this.world.broken) this.physics.setGlass(id, true);
     this.world.broken.clear();
     for (const prop of this.props.values()) resetProp(this, prop);
@@ -250,6 +279,55 @@ export class Game {
     }
     this.worldDirty = true;
     this.emit({ k: 'countdown', n: Math.ceil(this.phaseTimer) });
+  }
+
+  /** A different twist than last round, or none if events are switched off. */
+  private chooseEvent(): void {
+    const choices = EVENT_IDS.filter((id) => id !== this.event);
+    this.setEvent(this.settings.events === 'on' ? choices[Math.floor(this.random() * choices.length)]! : null);
+  }
+
+  setEvent(event: EventId | null): void {
+    this.event = event;
+    this.movement = movementFor(this.balance, event);
+    this.physics.world.gravity = { x: 0, y: -this.movement.gravity, z: 0 };
+    this.bananaTimer = 0;
+  }
+
+  private rainBananas(dt: number): void {
+    if (this.event !== 'bananas' || this.phase !== 'playing') return;
+    const cfg = this.balance.events;
+    this.bananaTimer -= dt;
+    if (this.bananaTimer > 0) return;
+    this.bananaTimer = cfg.bananaInterval;
+    let rained = 0;
+    for (const item of this.items.values()) if (item.kind === 'banana' && item.owner === 0) rained++;
+    if (rained >= cfg.bananaMax) return;
+    // Waypoints are known to have floor below and room above.
+    const spot = this.map.waypoints[Math.floor(this.random() * this.map.waypoints.length)]!;
+    const pos = v3(spot.x + (this.random() - 0.5), spot.y + 2.8, spot.z + (this.random() - 0.5));
+    spawnItem(this, 'banana', 0, pos, v3(), cfg.bananaLife);
+  }
+
+  /** Nobody may camp on ledges, roofs or anywhere else beyond the arena. */
+  private checkBounds(p: Player, dt: number): void {
+    if (!targetable(p)) return;
+    const m = p.move;
+    if (insideMap(this.map, m.x, m.y, m.z)) {
+      p.outside = 0;
+      return;
+    }
+    p.outside += dt;
+    if (p.outside < this.balance.match.outOfBoundsGrace) return;
+    p.outside = 0;
+    if (this.phase !== 'playing') {
+      removeRagdoll(this, p);
+      this.placeAtSpawn(p);
+      return;
+    }
+    knockOut(this, p, 0, m.y < -1 ? 'fall' : 'bounds', true);
+    removeRagdoll(this, p);
+    p.bodyTimer = 0;
   }
 
   private endRound(winners: Player[]): void {
@@ -372,12 +450,12 @@ export class Game {
 
     const carried = p.carry ? this.props.get(p.carry) : undefined;
     const speedMul = carried && p.carryMode === 'hands'
-      ? Math.max(0.55, 1 - carried.mass * this.balance.movement.carrySpeedPenaltyPerKg)
+      ? Math.max(0.55, 1 - carried.mass * this.movement.carrySpeedPenaltyPerKg)
       : 1;
     const result = stepMovement(
       p.move, frozen ? 0 : buttons, p.yaw, TICK,
       { world: this.world, pads: this.activePads(), obstacles: this.obstaclesFor(p), speedMul },
-      this.balance.movement,
+      this.movement,
     );
     for (const id of result.glass) breakGlass(this, id, v3(p.move.vx, p.move.vy, p.move.vz));
     if (result.bounced) this.emit({ k: 'bounce', pos: v3(round(p.move.x, 2), round(p.move.y, 2), round(p.move.z, 2)) });
@@ -531,7 +609,9 @@ export class Game {
       if (p.ragdoll) updateRagdoll(this, p, dt);
       else if (targetable(p) && p.move.y < this.map.killY) knockOut(this, p, 0, 'fall', true);
     }
+    for (const p of this.players.values()) this.checkBounds(p, dt);
     updateProps(this, dt);
+    this.rainBananas(dt);
     updateItems(this, dt);
     this.updateBodyContact();
     this.updateCoffee(dt);
@@ -567,7 +647,7 @@ export class Game {
     const timeLeft = this.phase === 'playing' ? Math.max(0, this.timeLeft) : Math.max(0, this.phaseTimer);
     return {
       phase: this.phase, mode: this.mode.id, timeLeft: round(timeLeft, 1), round: this.round,
-      totalRounds: this.mode.totalRounds(this.settings), suddenDeath: this.suddenDeath, winners: this.winners,
+      totalRounds: this.mode.totalRounds(this.settings), suddenDeath: this.suddenDeath, winners: this.winners, event: this.event,
     };
   }
 

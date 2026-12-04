@@ -24,23 +24,15 @@ function build(): GameMap {
   // Ceiling.
   m.box('ceiling', -20.2, 20.2, CEIL, CEIL + 0.4, -15.2, 15.2);
 
-  // Facade: sill, lower windows, beam, upper windows, top beam.
-  const facade = (axis: 'x' | 'z', from: number, to: number, at: number) => {
-    const band = (y0: number, y1: number) => {
-      if (axis === 'x') m.box('wall', from, to, y0, y1, at - 0.15, at + 0.15);
-      else m.box('wall', at - 0.15, at + 0.15, y0, y1, from, to);
-    };
-    band(0, 0.35);
-    m.glassRow(axis, from, to, at, 0.35, 3.3, 3.4, 0.3);
-    band(3.3, 3.9);
-    m.glassRow(axis, from, to, at, 3.9, 6.8, 3.4, 0.3);
-    band(6.8, CEIL);
-  };
-  facade('x', -20.15, 20.15, -15.15);
-  facade('x', -20.15, 20.15, 15.15);
-  facade('z', -15, 15, -20.15);
-  facade('z', -15, -3, 20.15);
-  facade('z', 3, 15, 20.15);
+  m.facade('x', -20.15, 20.15, -15.15, CEIL);
+  m.facade('x', -20.15, 20.15, 15.15, CEIL);
+  m.facade('z', -15, 15, -20.15, CEIL);
+  m.facade('z', -15, -3, 20.15, CEIL);
+  m.facade('z', 3, 15, 20.15, CEIL);
+
+  // Inside the building and above the terrace; ledges and the roof are off limits.
+  m.zone(-20.3, 20.3, -1, CEIL, -15.3, 15.3);
+  m.zone(20, 26.1, -1, 12, -7.05, 7.05);
   // Open door to the terrace.
   m.box('wall', 20, 20.3, 3.3, CEIL, -3, 3);
 
@@ -204,7 +196,7 @@ function build(): GameMap {
     [-17.5, 0, 6], [-12.2, 0, 5], [-6, 0, 5.4], [0, 0, 4], [5.5, 0, 3.6], [11, 0, 3.8], [15, 0, 2], [18.5, 0, 0], [15, 0, -5.8], [18, 0, -5],
     [-12.5, 0, 8.6], [-6, 0, 9], [-5.5, 0, 12], [-11.5, 0, 12], [0, 0, 9], [0, 0, 13], [-14.5, 0, 13.8],
     [1.2, 0, 10.7], [4.4, 0, 10.7], [4.4, 0, 7.4], [9.6, 0, 7.4], [12.6, 0, 7.8], [9.6, 0, 4.6], [12.6, 0, 13.4], [8, 0, 13.4],
-    [16, 0, 6], [18, 0, 12.5], [15.2, 0, 11], [22, 0, 0], [23.5, 0, 4.5], [23.5, 0, -2],
+    [16, 0, 6], [18, 0, 12.5], [15.2, 0, 11], [14.7, 0, 8.2], [22, 0, 0], [23.5, 0, 4.5], [23.5, 0, -2],
     [11, 0, -6.2], [11, 0, 2.2],
   ];
   for (const [x, y, z] of grid) m.waypoint(x, y, z);
@@ -226,7 +218,7 @@ function build(): GameMap {
   m.map.decorations.push({ kind: 'sign', x: 19.97, y: 3.6, z: 0, yaw: -Math.PI / 2, text: 'DACHTERRASSE' });
   m.map.decorations.push({ kind: 'sign', x: 11, y: 2.6, z: -5.2, text: 'LIFT DEFEKT' });
   m.map.decorations.push({ kind: 'rug', x: -1.3, y: 0.005, z: 0.2, w: 4.6, d: 3.6 });
-  m.map.decorations.push({ kind: 'city', x: 0, y: -60, z: 0 });
+  m.map.decorations.push({ kind: 'city', x: 0, y: -60, z: 0, w: 39, d: 29, text: 'antenna' });
 
   return m.map;
 }

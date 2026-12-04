@@ -1,5 +1,6 @@
 import type { Balance } from '../shared/balance.ts';
 import { GADGETS, GADGET_IDS } from '../shared/content.ts';
+import { EVENTS } from '../shared/events.ts';
 import type { GadgetId } from '../shared/content.ts';
 import type { LobbyPlayer, Loadout, MatchSettings, MatchSnap, SelfState, ServerMessage } from '../shared/protocol.ts';
 
@@ -201,7 +202,7 @@ export class Ui {
 
     const s = msg.settings;
     for (const control of document.querySelectorAll<HTMLElement>('.segmented')) {
-      const value = s[control.dataset.setting as 'mode' | 'botSkill'];
+      const value = s[control.dataset.setting as 'mode' | 'botSkill' | 'mapId' | 'events'];
       for (const button of control.querySelectorAll('button')) {
         button.classList.toggle('active', button.dataset.value === value);
         button.disabled = !host;
@@ -224,13 +225,14 @@ export class Ui {
 
   // ---------------------------------------------------------------- HUD
 
-  hud(self: SelfState | null, match: MatchSnap, balance: Balance, locked: boolean, spectating: string, dt: number): void {
+  hud(self: SelfState | null, match: MatchSnap, balance: Balance, locked: boolean, spectating: string, warning: string, dt: number): void {
     const players = this.lobby?.players ?? [];
     const timer = $('timer');
     const seconds = Math.ceil(match.timeLeft);
     setText(timer, match.suddenDeath ? '🔥' : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`);
     timer.classList.toggle('urgent', match.phase === 'playing' && seconds <= 10 && !match.suddenDeath);
-    setText($('mode-name'), match.mode === 'ffa' ? 'Free for All' : 'Last Man Standing');
+    const mode = match.mode === 'ffa' ? 'Free for All' : 'Last Man Standing';
+    setText($('mode-name'), match.event ? `${mode} · ${EVENTS[match.event].name}` : mode);
     setText($('round-label'), match.mode === 'ffa' ? `Runde ${match.round}/${match.totalRounds}` : `Runde ${match.round} · bis ${match.totalRounds} ${match.totalRounds === 1 ? 'Sieg' : 'Siege'}`);
 
     const me = this.player(this.myId);
@@ -268,7 +270,8 @@ export class Ui {
 
     this.bannerTimer -= dt;
     if (this.bannerTimer <= 0) setText($('banner'), '');
-    setText($('subbanner'), sub);
+    setText($('subbanner'), warning || sub);
+    $('subbanner').classList.toggle('warning', !!warning);
     this.toastTimer -= dt;
     $('toast').classList.toggle('show', this.toastTimer > 0);
     this.vignette = Math.max(0, this.vignette - dt * 1.6);

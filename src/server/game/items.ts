@@ -139,7 +139,7 @@ function updateProjectile(game: Game, item: Item, dt: number): void {
 
 /** Banana peels fly in an arc until they land. */
 function updateFalling(game: Game, item: Item, dt: number): void {
-  item.vel.y -= game.balance.movement.gravity * dt;
+  item.vel.y -= game.movement.gravity * dt;
   const speed = length(item.vel);
   if (speed < 1e-3) return;
   const dir = normalize(item.vel);
@@ -248,7 +248,7 @@ export function updateReel(game: Game, p: Player, pressed: number, dt: number): 
   m.vx += dir.x * gain;
   m.vz += dir.z * gain;
   // Counteract gravity so the line actually lifts.
-  m.vy += dir.y * gain + game.balance.movement.gravity * dt * 0.75;
+  m.vy += dir.y * gain + game.movement.gravity * dt * 0.75;
   m.stun = Math.max(m.stun, 0.1);
   if (dir.y > 0.2) m.ground = false;
 }

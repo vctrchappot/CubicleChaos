@@ -166,12 +166,21 @@
     "ball": { "mass": 2, "restitution": 0.92, "friction": 0.4 },
     "gascan": { "mass": 12, "restitution": 0.3, "friction": 0.7, "explodeSpeed": 11, "explodeRadius": 5, "explodeKnockback": 17, "explodeDamage": 30 }
   },
+  "events": {
+    "lowGravityScale": 0.45,
+    "slipperyFriction": 0.18,
+    "slipperyAccel": 0.4,
+    "bananaInterval": 0.8,
+    "bananaMax": 18,
+    "bananaLife": 16
+  },
   "match": {
     "countdown": 3,
     "roundEndTime": 6,
     "matchEndTime": 14,
     "suddenDeathKnockbackPerSecond": 0.05,
     "suddenDeathDrainPerSecond": 4,
+    "outOfBoundsGrace": 1.5,
     "reconnectGrace": 90
   }
 }

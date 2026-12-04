@@ -1,4 +1,5 @@
 import type { Balance } from '../shared/balance.ts';
+import { movementFor } from '../shared/events.ts';
 import { createCollisionWorld, getMap } from '../shared/maps/index.ts';
 import type { GameMap } from '../shared/maps/types.ts';
 import { clamp, lerp, lerpAngle } from '../shared/math.ts';
@@ -180,7 +181,8 @@ export class Replica {
 
   private simulate(state: MoveState, cmd: InputCmd, env: MoveEnv): MoveResult {
     const frozen = this.latest?.match.phase === 'countdown';
-    const result = stepMovement(state, frozen ? 0 : cmd.buttons, cmd.yaw, TICK, env, this.balance.movement);
+    const movement = movementFor(this.balance, this.latest?.match.event ?? null);
+    const result = stepMovement(state, frozen ? 0 : cmd.buttons, cmd.yaw, TICK, env, movement);
     for (const id of result.glass) this.world.broken.add(id);
     return result;
   }

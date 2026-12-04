@@ -3,13 +3,13 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import type { Decoration, GameMap, Material } from '../../shared/maps/types.ts';
 import { makeRandom } from '../../shared/math.ts';
 import { model, modelGeometry } from './assets.ts';
-import { bake, box, cylinder, disposeTree, mat, painted, textTexture } from './build.ts';
+import { bake, box, cylinder, disposeTree, group, mat, painted, textTexture } from './build.ts';
 import { coffeeModel, itemModel } from './models.ts';
 
 const COLORS: Record<Material, string> = {
   floor: '#d9cfc0', carpet: '#8fa6b8', wall: '#f1ece2', trim: '#4d5566', desk: '#e8d2ac', partition: '#6f9fb0',
   stair: '#c7b49a', ceiling: '#f6f3ec', counter: '#dfe3e6', rack: '#2f3542', metal: '#9aa0ab', hazard: '#ffc53d',
-  terrace: '#b7bcc4', wood: '#b9845a', sofa: '#e0795a', accent: '#30a46c',
+  terrace: '#b7bcc4', wood: '#b9845a', sofa: '#e0795a', accent: '#30a46c', court: '#d9a566', mat: '#3f7fd1', line: '#ffffff',
 };
 
 /** Office carpet tiles, generated so no image assets are needed. */
@@ -68,9 +68,9 @@ export class Level {
       list.push(g);
     }
     for (const [name, geometries] of byMaterial) {
-      const tiled = name === 'floor' || name === 'carpet' || name === 'terrace';
+      const tiled = name === 'floor' || name === 'carpet' || name === 'terrace' || name === 'court';
       const material = new THREE.MeshLambertMaterial({
-        color: COLORS[name], map: tiled ? tiles : null, flatShading: true,
+        color: map.colors[name] ?? COLORS[name], map: tiled ? tiles : null, flatShading: true,
         // The ceiling is lit from below only, give it a base brightness.
         emissive: name === 'ceiling' ? '#77746c' : name === 'carpet' ? '#34424c' : '#000000',
       });
@@ -163,6 +163,15 @@ export class Level {
         sign.rotation.y = yaw;
         this.root.add(sign);
       }
+    } else if (d.kind === 'hoop') {
+      // Basketball backboard; the ring points along the facing direction.
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.035, 6, 20), mat('#f76b15'));
+      rim.rotation.x = Math.PI / 2;
+      rim.position.set(0, -0.3, 0.38);
+      const hoop = group(box(1.5, 1, 0.08, '#ffffff'), box(0.55, 0.4, 0.09, '#e5484d'), box(0.45, 0.3, 0.095, '#ffffff'), rim);
+      hoop.position.set(d.x, d.y, d.z);
+      hoop.rotation.y = d.yaw ?? 0;
+      this.root.add(hoop);
     } else if (d.kind === 'city') {
       this.city(d);
     }
@@ -194,9 +203,11 @@ export class Level {
     ground.position.y = d.y;
     this.root.add(ground);
     // Our own tower underneath the office.
-    this.root.add(box(39, 58, 29, '#6c7d96', 0, -30, 0));
-    for (let i = 1; i < 14; i++) this.root.add(box(39.3, 0.5, 29.3, '#d9dee6', 0, -i * 4, 0));
-    this.root.add(cylinder(0.12, 0.12, 4, '#e5484d', -17, 9.8, -12));
+    const width = d.w!;
+    const depth = d.d!;
+    this.root.add(box(width, 58, depth, '#6c7d96', 0, -30, 0));
+    for (let i = 1; i < 14; i++) this.root.add(box(width + 0.3, 0.5, depth + 0.3, '#d9dee6', 0, -i * 4, 0));
+    if (d.text === 'antenna') this.root.add(cylinder(0.12, 0.12, 4, '#e5484d', -17, 9.8, -12));
   }
 
   setBroken(broken: ReadonlySet<number>): void {
@@ -217,6 +228,14 @@ export class Level {
   }
 
   dispose(): void {
+    // Arenas can change every round, so textures must not pile up.
+    this.root.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      for (const material of [o.material].flat() as THREE.MeshBasicMaterial[]) {
+        material.map?.dispose();
+        material.dispose();
+      }
+    });
     disposeTree(this.root);
   }
 }
