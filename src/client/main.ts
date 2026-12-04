@@ -2,7 +2,7 @@ import { Audio } from './audio.ts';
 import { Input } from './input.ts';
 import { Net } from './net.ts';
 import { loadModels } from './render/assets.ts';
-import { inSession, leaveSession, loadPrefs, savePrefs } from './prefs.ts';
+import { inSession, leaveSession, leaveTab, loadPrefs, savePrefs } from './prefs.ts';
 import { Session } from './session.ts';
 import { Ui } from './ui.ts';
 
@@ -61,7 +61,8 @@ function connect(): void {
         if (msg.t === 'error') {
           ui.joinError(msg.message);
           if (msg.fatal) {
-            leaveSession();
+            if (msg.replaced) leaveTab();
+            else leaveSession();
             net = null;
             session?.reset();
             input.enabled = false;

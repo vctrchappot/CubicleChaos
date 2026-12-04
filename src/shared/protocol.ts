@@ -191,4 +191,5 @@ export type ServerMessage =
   | { t: 'world'; mapId: string; props: { id: number; type: string; s: PropSnap }[]; broken: number[] }
   | Snapshot
   | { t: 'pong'; ts: number; time: number }
-  | { t: 'error'; message: string; fatal: boolean };
+  /** `replaced`: another tab of the same browser took over the seat. */
+  | { t: 'error'; message: string; fatal: boolean; replaced?: boolean };

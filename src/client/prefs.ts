@@ -58,6 +58,15 @@ export function inSession(): boolean {
   }
 }
 
+/** Only this tab lets go; the browser keeps the seat for the tab that took over. */
+export function leaveTab(): void {
+  try {
+    sessionStorage.removeItem(TOKEN);
+  } catch {
+    // Nothing to clean up.
+  }
+}
+
 export function leaveSession(): void {
   try {
     sessionStorage.removeItem(TOKEN);

@@ -8,6 +8,14 @@ import { BOT_NAMES, createBot } from './game/bots.ts';
 import type { BotBrain } from './game/bots.ts';
 import { Game, sanitizeLoadout } from './game/game.ts';
 
+/** Where a connection comes from. */
+export interface Peer {
+  /** The machine that runs the server. */
+  local: boolean;
+  /** Identifies the physical device: its address in the LAN. */
+  device: string;
+}
+
 /** The part of a WebSocket the room needs. */
 export interface Connection {
   send(data: string): void;
@@ -25,6 +33,7 @@ interface Member {
   connection: Connection | null;
   /** Connected from the machine that runs the server. */
   local: boolean;
+  device: string;
   disconnectedAt: number;
   joinedAt: number;
   ping: number;
@@ -62,10 +71,12 @@ export class Room {
   private lobbyTimer = 0;
   private readonly balance: Balance;
   private readonly urls: string[];
+  private readonly onePerDevice: boolean;
 
-  constructor(balance: Balance, urls: string[] = []) {
+  constructor(balance: Balance, urls: string[] = [], onePerDevice = true) {
     this.balance = balance;
     this.urls = urls;
+    this.onePerDevice = onePerDevice;
   }
 
   private get phase(): Phase {
@@ -86,7 +97,7 @@ export class Room {
   }
 
   /** Handles one raw message. Returns the member id bound to this connection. */
-  receive(connection: Connection, memberId: number, raw: string, local: boolean): number {
+  receive(connection: Connection, memberId: number, raw: string, peer: Peer): number {
     let msg: ClientMessage;
     try {
       msg = JSON.parse(raw) as ClientMessage;
@@ -94,7 +105,7 @@ export class Room {
       return memberId;
     }
     if (!msg || typeof msg !== 'object') return memberId;
-    if (msg.t === 'hello') return memberId || this.join(connection, msg, local);
+    if (msg.t === 'hello') return memberId || this.join(connection, msg, peer);
 
     const member = this.members.get(memberId);
     if (!member || member.connection !== connection) return memberId;
@@ -141,7 +152,7 @@ export class Room {
     return memberId;
   }
 
-  private join(connection: Connection, msg: Extract<ClientMessage, { t: 'hello' }>, local: boolean): number {
+  private join(connection: Connection, msg: Extract<ClientMessage, { t: 'hello' }>, peer: Peer): number {
     const fail = (message: string): number => {
       connection.send(JSON.stringify({ t: 'error', message, fatal: true } satisfies ServerMessage));
       connection.close(4000, 'rejected');
@@ -150,26 +161,51 @@ export class Room {
     if (msg.v !== PROTOCOL_VERSION) return fail('Version passt nicht. Bitte Seite neu laden.');
 
     const token = typeof msg.token === 'string' ? msg.token.slice(0, 64) : '';
-    let member = token ? [...this.members.values()].find((m) => m.token === token && !m.connection && !m.bot) : undefined;
+    const humans = () => [...this.members.values()].filter((m) => !m.bot);
+    let member = token ? humans().find((m) => m.token === token) : undefined;
+
+    if (this.onePerDevice) {
+      const seated = humans().filter((m) => m.device === peer.device);
+      // Another browser or private window on a device that is already playing.
+      if (seated.some((m) => m.connection && m !== member)) {
+        return fail('Von diesem Gerät ist schon jemand dabei. Pro Gerät kann nur einmal gespielt werden.');
+      }
+      // Same browser again (reload, dropped Wi-Fi, second tab): the newest connection wins.
+      if (member?.connection) {
+        member.connection.send(JSON.stringify({ t: 'error', message: 'Das Spiel läuft jetzt in einem anderen Tab.', fatal: true, replaced: true } satisfies ServerMessage));
+        member.connection.close(4002, 'replaced');
+        member.connection = null;
+        this.game?.setActive(member.id, false);
+      }
+      // The browser forgot its seat: during a match the device gets it back, score and all.
+      const previous = seated.find((m) => !m.connection);
+      if (!member && previous) {
+        if (this.game) member = previous;
+        else this.remove(previous.id);
+      }
+    } else if (member?.connection) {
+      member = undefined;
+    }
 
     if (member) {
       // Reconnect: same seat, same score.
       member.connection = connection;
-      member.local = local;
+      member.local = peer.local;
+      member.device = peer.device;
       member.needsWorld = true;
       member.loadout = sanitizeLoadout(msg.loadout);
       this.game?.setActive(member.id, true);
       this.game?.setLoadout(member.id, member.loadout);
     } else {
-      const humans = [...this.members.values()].filter((m) => !m.bot).length;
-      if (humans >= MAX_PLAYERS) return fail('Das Büro ist voll (maximal 12 Spieler).');
+      if (humans().length >= MAX_PLAYERS) return fail('Das Büro ist voll (maximal 12 Spieler).');
       if (this.members.size >= MAX_PLAYERS) {
         const bot = [...this.members.values()].reverse().find((m) => m.bot);
         if (bot) this.remove(bot.id);
       }
       member = this.createMember(sanitizeName(msg.name), sanitizeLoadout(msg.loadout), null);
       member.connection = connection;
-      member.local = local;
+      member.local = peer.local;
+      member.device = peer.device;
       this.game?.addPlayer(member.id, member.name, member.loadout);
     }
 
@@ -189,7 +225,7 @@ export class Room {
     const id = this.nextId++;
     const member: Member = {
       id, name: unique, color: PLAYER_COLORS.find((c) => !used.has(c)) ?? PLAYER_COLORS[id % PLAYER_COLORS.length]!,
-      token: randomBytes(16).toString('hex'), loadout, bot, connection: null, local: false,
+      token: randomBytes(16).toString('hex'), loadout, bot, connection: null, local: false, device: '',
       disconnectedAt: 0, joinedAt: this.now() + id * 1e-6, ping: 0, needsWorld: true, lastPingTs: 0,
     };
     this.members.set(id, member);

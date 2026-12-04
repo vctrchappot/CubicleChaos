@@ -54,6 +54,8 @@ const server = await startServer({
   port: Number.isInteger(requested) && requested >= 0 && requested < 65536 ? requested : 3000,
   clientDir,
   balance: loadBalance(),
+  // For trying things out alone with several windows.
+  allowDuplicates: process.argv.includes('--allow-duplicates'),
 });
 
 const local = `http://localhost:${server.port}`;

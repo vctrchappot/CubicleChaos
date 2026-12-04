@@ -8,6 +8,7 @@ import type { Balance } from '../shared/balance.ts';
 import { TICK } from '../shared/protocol.ts';
 import { initPhysics } from './game/physics.ts';
 import { Room } from './room.ts';
+import type { Peer } from './room.ts';
 
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -32,10 +33,11 @@ export function lanAddresses(): string[] {
   return found.sort((a, b) => a.rank - b.rank).map((f) => f.address);
 }
 
-function isLocalAddress(address: string | undefined): boolean {
-  if (!address) return false;
+/** All addresses of the server machine count as one device. */
+function peerOf(address = ''): Peer {
   const plain = address.replace(/^::ffff:/, '');
-  return plain === '::1' || plain.startsWith('127.') || lanAddresses().includes(plain);
+  const local = plain === '::1' || plain.startsWith('127.') || lanAddresses().includes(plain);
+  return { local, device: local ? 'server' : plain };
 }
 
 function serveStatic(root: string, request: IncomingMessage, response: ServerResponse): void {
@@ -81,13 +83,15 @@ function listen(server: Server, port: number, attempts: number): Promise<number>
   });
 }
 
-export async function startServer(options: { port: number; clientDir: string; balance: Balance }): Promise<RunningServer> {
+export async function startServer(
+  options: { port: number; clientDir: string; balance: Balance; allowDuplicates?: boolean },
+): Promise<RunningServer> {
   await initPhysics();
   const clientDir = normalize(options.clientDir);
   const http = createServer((request, response) => serveStatic(clientDir, request, response));
   const port = await listen(http, options.port, options.port === 0 ? 0 : 20);
   const urls = lanAddresses().map((ip) => `http://${ip}:${port}`);
-  const room = new Room(options.balance, urls);
+  const room = new Room(options.balance, urls, !options.allowDuplicates);
 
   const wss = new WebSocketServer({
     server: http,
@@ -105,7 +109,7 @@ export async function startServer(options: { port: number; clientDir: string; ba
   });
 
   wss.on('connection', (socket, request) => {
-    const local = isLocalAddress(request.socket.remoteAddress);
+    const peer = peerOf(request.socket.remoteAddress);
     request.socket.setNoDelay(true);
     let memberId = 0;
     let budget = 400;
@@ -125,7 +129,7 @@ export async function startServer(options: { port: number; clientDir: string; ba
       alive = true;
       if (--budget < 0) return;
       try {
-        memberId = room.receive(socket, memberId, data.toString(), local);
+        memberId = room.receive(socket, memberId, data.toString(), peer);
       } catch (error) {
         console.error('Fehler bei Client-Nachricht:', error);
       }

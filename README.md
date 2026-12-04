@@ -39,6 +39,7 @@ Nach `npm install` läuft alles ohne Internet.
 | `node dist/server.mjs --port 8080` | anderer Port (auch Umgebungsvariable `PORT`) |
 | `node dist/server.mjs --no-open` | Browser nicht automatisch öffnen |
 | `node dist/server.mjs --balance datei.json` | eigene Balance-Datei |
+| `node dist/server.mjs --allow-duplicates` | mehrere Spieler pro Gerät (zum Ausprobieren) |
 
 Ist der Port belegt, nimmt der Server den nächsten freien.
 
@@ -155,6 +156,11 @@ Mondschwerkraft, Bananenregen oder frisch gebohnerten Boden.
 Bots (drei Stärken) füllen leere Plätze oder dienen zum Üben allein.
 
 ### Lobby und Verbindung
+
+Jedes Gerät kann nur **einmal** mitspielen, erkannt an seiner IP-Adresse. Ein zweiter Browser oder
+ein privates Fenster wird abgewiesen; öffnet derselbe Browser das Spiel in einem neuen Tab, wandert
+der Platz dorthin. Geräte, die sich eine Adresse teilen (etwa hinter einem eigenen Router), zählen
+als eines. Zum Testen allein: `npm start -- --allow-duplicates`.
 
 Host ist, wer auf dem Server-Rechner spielt (sonst die Person, die am längsten verbunden ist).
 Wer die Seite neu lädt oder kurz die Verbindung verliert, bekommt innerhalb von 90 Sekunden

@@ -18,7 +18,8 @@ let dir: string;
 before(async () => {
   dir = mkdtempSync(join(tmpdir(), 'cubicle-'));
   writeFileSync(join(dir, 'index.html'), '<title>test</title>');
-  server = await startServer({ port: 0, clientDir: dir, balance: DEFAULT_BALANCE });
+  // All test clients share one machine, which the one-per-device rule would forbid.
+  server = await startServer({ port: 0, clientDir: dir, balance: DEFAULT_BALANCE, allowDuplicates: true });
 });
 
 after(async () => {
@@ -41,8 +42,8 @@ async function until<T>(read: () => T | undefined, what: string, timeout = 8000)
 class Client {
   readonly messages: ServerMessage[] = [];
   socket: WebSocket;
-  constructor(name: string, token = '') {
-    this.socket = new WebSocket(`ws://127.0.0.1:${server.port}/ws`);
+  constructor(name: string, token = '', port = server.port) {
+    this.socket = new WebSocket(`ws://127.0.0.1:${port}/ws`);
     this.socket.on('open', () => this.send({ t: 'hello', v: PROTOCOL_VERSION, name, token, loadout: ['boxer', 'taser'] }));
     this.socket.on('message', (data) => this.messages.push(JSON.parse(data.toString()) as ServerMessage));
   }
@@ -79,6 +80,19 @@ test('rejects browser connections from foreign pages', async () => {
     socket.on('error', () => resolve(false));
   });
   assert.equal(opened, false);
+});
+
+test('by default one device can only join once', async () => {
+  const strict = await startServer({ port: 0, clientDir: dir, balance: DEFAULT_BALANCE });
+  const first = new Client('Erste', '', strict.port);
+  await first.welcome();
+  const second = new Client('Zweite', '', strict.port);
+  const error = await until(() => second.last('error'), 'rejection');
+  assert.equal(error.fatal, true);
+  assert.equal(strict.room.members.size, 1);
+  first.socket.close();
+  second.socket.close();
+  await strict.close();
 });
 
 test('lobby, match, inputs, reconnect and abort', async () => {
