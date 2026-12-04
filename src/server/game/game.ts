@@ -1,6 +1,6 @@
 import type { Balance } from '../../shared/balance.ts';
 import { GADGET_IDS } from '../../shared/content.ts';
-import type { PropType } from '../../shared/content.ts';
+import type { GadgetId, PropType } from '../../shared/content.ts';
 import type { PropSpawn } from '../../shared/maps/types.ts';
 import { EVENT_IDS, movementFor } from '../../shared/events.ts';
 import type { EventId } from '../../shared/events.ts';
@@ -22,6 +22,7 @@ import type { BotBrain } from './bots.ts';
 import { applyHit, knockOut, removeRagdoll, updateRagdoll, wriggle } from './combat.ts';
 import { updateCrane } from './crane.ts';
 import { GADGET_BEHAVIOURS } from './gadgets/index.ts';
+import type { ShuffleState } from './modes/shuffle.ts';
 import { dropCarried, updateCarried, updateHands } from './hands.ts';
 import { limitItems, spawnItem, updateItems, updateReel } from './items.ts';
 import { MODES } from './modes/index.ts';
@@ -90,6 +91,8 @@ export class Game {
   deadline: Deadline | null = null;
   /** Büroball only. */
   ball: BallState | null = null;
+  /** Werkzeugwechsel only. */
+  shuffle: ShuffleState | null = null;
   /** When the crane load last caught somebody. */
   readonly craneHits = new Map<number, number>();
   /** Party only: the open vote for the next round and who picked what. */
@@ -308,15 +311,30 @@ export class Game {
     if (p.inputs.length > INPUT_BUFFER) p.inputs.splice(0, p.inputs.length - INPUT_BUFFER);
   }
 
-  private createGadgets(loadout: Loadout): GadgetRuntime[] {
+  private createGadgets(loadout: readonly GadgetId[]): GadgetRuntime[] {
     return loadout.map((id) => ({
       id, cd: 0, charges: GADGET_BEHAVIOURS[id].maxCharges?.(this) ?? 1, recharge: 0, heat: 0, locked: 0, windup: 0, lastFired: -10,
     }));
   }
 
   private equip(p: Player): void {
+    // The player's own choice stays untouched for modes that let them pick.
+    const dealt = this.mode.arsenal?.(this, p);
+    if (dealt) {
+      p.gadgets = this.createGadgets([dealt]);
+      p.slot = 0;
+      return;
+    }
     p.loadout = p.pendingLoadout;
     p.gadgets = this.createGadgets(p.loadout);
+  }
+
+  /** Hands over a new tool as soon as the mode deals a different one. */
+  rearm(p: Player): void {
+    const dealt = this.mode.arsenal?.(this, p);
+    if (!dealt || (p.gadgets.length === 1 && p.gadgets[0]!.id === dealt)) return;
+    if (p.carry && p.carryMode === 'gravity') dropCarried(this, p);
+    this.equip(p);
   }
 
   private bestSpawn(except: Player): { x: number; y: number; z: number; yaw: number } {
@@ -360,7 +378,7 @@ export class Game {
     p.power = null;
     p.emote = null;
     p.outside = 0;
-    p.slot = clamp(p.slot, 0, 1);
+    p.slot = clamp(p.slot, 0, p.gadgets.length - 1);
     this.emit({ k: 'spawn', id: p.id, pos: v3(p.move.x, p.move.y, p.move.z) });
   }
 
@@ -421,6 +439,7 @@ export class Game {
     this.timeLeft = this.roundTime();
     this.chooseEvent();
     this.mug = this.chair = this.deadline = this.ball = null;
+    this.shuffle = null;
     this.craneHits.clear();
     this.mode.reset?.(this);
     this.airlock = createAirlock(this);
@@ -645,7 +664,7 @@ export class Game {
     p.pitch = Number.isFinite(cmd.pitch) ? clamp(cmd.pitch, -1.55, 1.55) : p.pitch;
     // Moving or attacking ends the pose.
     if (p.emote && buttons & ~Button.Sprint) p.emote = null;
-    const slot = cmd.slot === 1 ? 1 : 0;
+    const slot = cmd.slot === 1 && p.gadgets.length > 1 ? 1 : 0;
     if (slot !== p.slot) {
       p.gadgets[p.slot]!.windup = 0;
       if (p.carry && p.carryMode === 'gravity') dropCarried(this, p);
@@ -900,6 +919,8 @@ export class Game {
       totalRounds: this.totalRounds(), suddenDeath: this.suddenDeath, winners: this.winners, event: this.event,
       ...(this.mode.teams && { teams: { score: this.teamScore, wins: this.teamWins } }),
       ...(this.party && { party: true }),
+      ...(this.mode.id === 'ladder' && { ladder: [...this.players.values()].map((p): [number, number] => [p.id, p.stats.roundScore]) }),
+      ...(this.mode.id === 'shuffle' && this.shuffle && { toolChange: Math.ceil(this.shuffle.left) }),
       ...(this.vote && { vote: { options: this.vote.options, counts: this.voteCounts(), left: round(Math.max(0, this.phaseTimer), 1) } }),
     };
   }

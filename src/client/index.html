@@ -58,7 +58,7 @@
         </div>
 
         <div data-kind="party" class="party-intro">
-          <p class="lineup" aria-hidden="true"><i>🥊</i><i>🧍</i><i>⚔️</i><i>☕</i><i>🪑</i><i>💣</i><i>⚽</i></p>
+          <p class="lineup" aria-hidden="true"><i>🥊</i><i>🧍</i><i>⚔️</i><i>☕</i><i>🪑</i><i>💣</i><i>⚽</i><i>🪜</i><i>🔀</i></p>
           <ol>
             <li>Modus und Karte wechseln von selbst.</li>
             <li>Nach jeder Runde stimmt ihr ab, was als Nächstes kommt.</li>
@@ -75,6 +75,8 @@
           <button type="button" data-value="chair"><i>🪑</i>Chefsessel</button>
           <button type="button" data-value="deadline"><i>💣</i>Deadline</button>
           <button type="button" data-value="ball"><i>⚽</i>Büroball</button>
+          <button type="button" data-value="ladder"><i>🪜</i>Karriere&shy;leiter</button>
+          <button type="button" data-value="shuffle"><i>🔀</i>Werkzeug&shy;wechsel</button>
         </div>
         <p class="help" id="mode-help"></p>
         <div class="segmented tiles maps" data-setting="mapId" role="group" aria-label="Karte">
@@ -102,7 +104,7 @@
               <button type="button" data-value="off">Aus</button>
             </div>
           </div>
-          <div data-kind="custom"><div class="field" data-only="ffa teams mug chair deadline ball"><span>🔄 Runden</span><div class="stepper" data-setting="rounds" data-step="1"></div></div></div>
+          <div data-kind="custom"><div class="field" data-only="ffa teams mug chair deadline ball ladder shuffle"><span>🔄 Runden</span><div class="stepper" data-setting="rounds" data-step="1"></div></div></div>
           <div data-kind="custom"><div class="field" data-only="lms"><span>🏆 Siege bis zum Titel</span><div class="stepper" data-setting="winsNeeded" data-step="1"></div></div></div>
           <div class="field" data-kind="custom"><span id="time-label"></span><div class="stepper" data-setting="roundTime" data-step="15"></div></div>
           <div class="field"><span>🤖 Bots</span><div class="stepper" data-setting="bots" data-step="1"></div></div>
@@ -134,7 +136,7 @@
         </div>
 
         <div class="panel" id="loadout-card">
-          <h2>🧰 Dein Werkzeug <span class="badge">2 wählen</span></h2>
+          <h2>🧰 Dein Werkzeug <span class="badge" id="loadout-badge">2 wählen</span></h2>
           <div class="loadout" data-loadout></div>
           <p class="help" data-loadout-help></p>
         </div>

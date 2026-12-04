@@ -3,7 +3,7 @@ import { DEFAULT_BALANCE } from '../shared/balance.ts';
 import { EVENTS } from '../shared/events.ts';
 import { insideMap } from '../shared/maps/index.ts';
 import { EFFECTS } from '../shared/powerups.ts';
-import { TEAMS } from '../shared/content.ts';
+import { GADGETS, LADDER, TEAMS } from '../shared/content.ts';
 import type { GadgetId, PropType } from '../shared/content.ts';
 import { clamp, viewDir } from '../shared/math.ts';
 import type { V3 } from '../shared/math.ts';
@@ -465,6 +465,24 @@ export class Session {
         this.audio.play(own === e.team ? 'win' : 'lose');
         break;
       }
+      case 'ladder': {
+        // The step past the last one wins the round; that has its own fanfare.
+        if (e.step >= LADDER.length) break;
+        const tool = GADGETS[LADDER[e.step]!].name;
+        if (mine(e.id)) {
+          this.ui.toast(`${e.up ? '⬆️ Befördert' : '⬇️ Zurückgestuft'}: ${tool} (${e.step + 1}/${LADDER.length})`, 2.4);
+          this.audio.play(e.up ? 'win' : 'lose');
+        }
+        if (e.up && e.step === LADDER.length - 1) {
+          this.ui.announce('LETZTE STUFE!', `${this.ui.player(e.id)?.name ?? ''} braucht noch ein K.O.`, mine(e.id));
+          this.audio.play('announce');
+        }
+        break;
+      }
+      case 'tool':
+        this.ui.announce('WERKZEUGWECHSEL!', `Jetzt für alle: ${GADGETS[e.tool].name}`, false);
+        this.audio.play('swap');
+        break;
       case 'haunt':
         this.effects.burst(e.pos, { count: 22, colors: ['#d6b3f2', '#ffffff'], speed: 3, size: 0.12, life: 0.7, gravity: -2, soft: true });
         this.effects.word('BUH!', e.pos, '#d6b3f2', 0.8);

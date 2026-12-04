@@ -24,6 +24,11 @@ export const GADGETS: Record<GadgetId, GadgetInfo> = {
   glue: { name: 'Leimtube', tagline: 'Klebrige Pfütze: kaum Tempo, kein Sprung.', counter: 'Gut sichtbar, klebt auch dich fest. Rauspusten lassen hilft.', color: '#ad7f58' },
 };
 
+/** Karriereleiter: the tool of each step, from the first to the last. */
+export const LADDER: readonly GadgetId[] = ['boxer', 'taser', 'hammer', 'extinguisher', 'plunger', 'gravity', 'banana'];
+/** Werkzeugwechsel draws from these. */
+export const SHUFFLE_TOOLS: readonly GadgetId[] = ['boxer', 'taser', 'hammer', 'extinguisher', 'blower', 'banana', 'plunger', 'gravity'];
+
 export const PROP_TYPES = ['chair', 'monitor', 'printer', 'box', 'plant', 'cooler', 'coffeemaker', 'bin', 'ball', 'gascan', 'bigball'] as const;
 export type PropType = (typeof PROP_TYPES)[number];
 

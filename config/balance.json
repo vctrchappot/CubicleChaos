@@ -257,6 +257,12 @@
     "stuckTime": 12,
     "punt": 15
   },
+  "ladder": {
+    "damageMul": 2
+  },
+  "shuffle": {
+    "every": 20
+  },
   "party": {
     "voteTime": 9
   },

@@ -275,8 +275,11 @@ export function think(game: Game, p: Player, bot: BotBrain, dt: number): InputCm
   }
 
   // Pick the gadget that suits the distance and is ready.
+  // Some modes hand out a single tool.
+  if (bot.slot >= p.gadgets.length) bot.slot = 0;
   const usable = (slot: number): boolean => {
-    const g = p.gadgets[slot]!;
+    const g = p.gadgets[slot];
+    if (!g) return false;
     const [min, max] = RANGES[g.id];
     return g.cd <= 0 && g.charges > 0 && g.locked <= 0 && distance >= min && distance <= max;
   };

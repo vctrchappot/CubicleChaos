@@ -264,7 +264,8 @@ button.danger { background: var(--red); color: var(--white); }
 
 /* Mode and map tiles, toggles and steppers. */
 .tiles { display: grid; gap: 7px; }
-.modes { grid-template-columns: repeat(4, 1fr); }
+#loadout-card.dealt .loadout { opacity: 0.4; }
+.modes { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .maps { grid-template-columns: repeat(6, minmax(0, 1fr)); margin-top: 9px; }
 .kinds { grid-template-columns: 1fr 1.25fr; margin-bottom: 11px; }
 .kinds button { font: 400 19px/1.1 var(--display); padding: 6px 8px 8px; text-align: left; }

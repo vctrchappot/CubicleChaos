@@ -25,7 +25,7 @@ export function applyHit(game: Game, target: Player, hit: HitParams): boolean {
   const c = game.balance.combat;
 
   let knockback = 1 + (1 - target.nerves / c.maxNerves) * c.lowNervesKnockbackBonus + game.knockbackBonus;
-  let damage = game.phase === 'playing' ? hit.damage : 0;
+  let damage = game.phase === 'playing' ? hit.damage * (game.mode.damageMul?.(game) ?? 1) : 0;
   let ragdoll = hit.ragdoll;
   const effect = activeEffect(target);
   knockback *= effectTuning(game, target)?.knockbackMul ?? 1;

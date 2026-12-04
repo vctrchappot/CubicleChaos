@@ -210,6 +210,17 @@ brechen sie ab, man ist dabei also verwundbar.
   was drückt, bewegt ihn: Schubsen, Faustwerfer, Laubbläser, Hammer und mehr. Ein Tor zählt fürs
   Team; wer den Ball zuletzt fürs eigene Team berührt hat, bekommt 3 Punkte. Fliegt der Ball aus
   der Arena oder liegt er fest, kommt er zurück in die Mitte (`ball`).
+- **Karriereleiter** (Gun Game): Alle starten mit demselben Werkzeug. Jedes K.O. befördert eine
+  Stufe: Faustwerfer, Taser, Quietschhammer, Feuerlöscher, Pümpel-Harpune, Gravi-Sauger,
+  Bananenschale. Wer die letzte Stufe schafft, gewinnt die Runde; nach Ablauf der Zeit zählt die
+  höchste Stufe. Wer mit blossen Händen (Schubsen oder Grätsche) erledigt wird, rutscht eine
+  Stufe zurück. Werkzeuge machen hier doppelten Schaden (`ladder`; die Reihenfolge steht als
+  `LADDER` in `src/shared/content.ts`).
+- **Werkzeugwechsel:** Free for All, aber alle haben dasselbe Werkzeug, und alle 20 Sekunden wird
+  es für alle gleichzeitig getauscht (`shuffle`).
+
+In diesen beiden Modi gibt der Modus das Werkzeug vor; die eigene Auswahl aus der Lobby gilt in
+den anderen Modi weiter.
 
 ### Poltergeist
 

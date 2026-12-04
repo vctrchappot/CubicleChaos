@@ -5,20 +5,20 @@ import type { V3 } from './math.ts';
 import type { MoveState } from './movement.ts';
 import type { EffectId } from './powerups.ts';
 
-export const PROTOCOL_VERSION = 7;
+export const PROTOCOL_VERSION = 8;
 export const TICK_RATE = 60;
 export const TICK = 1 / TICK_RATE;
 /** Snapshots are sent every n-th simulation tick. */
 export const SNAPSHOT_EVERY = 2;
 export const MAX_PLAYERS = 12;
 
-export const MODE_IDS = ['ffa', 'lms', 'teams', 'mug', 'chair', 'deadline', 'ball'] as const;
+export const MODE_IDS = ['ffa', 'lms', 'teams', 'mug', 'chair', 'deadline', 'ball', 'ladder', 'shuffle'] as const;
 export type ModeId = (typeof MODE_IDS)[number];
 export const MODE_NAMES: Record<ModeId, string> = {
-  ffa: 'Free for All', lms: 'Last Man Standing', teams: 'Abteilungskampf', mug: 'Goldene Tasse', chair: 'Chefsessel', deadline: 'Deadline', ball: 'Büroball',
+  ffa: 'Free for All', lms: 'Last Man Standing', teams: 'Abteilungskampf', mug: 'Goldene Tasse', chair: 'Chefsessel', deadline: 'Deadline', ball: 'Büroball', ladder: 'Karriereleiter', shuffle: 'Werkzeugwechsel',
 };
 /** Each mode has its own sensible round length. */
-export const ROUND_TIME: Record<ModeId, number> = { ffa: 80, lms: 60, teams: 90, mug: 90, chair: 100, deadline: 90, ball: 120 };
+export const ROUND_TIME: Record<ModeId, number> = { ffa: 80, lms: 60, teams: 90, mug: 90, chair: 100, deadline: 90, ball: 120, ladder: 180, shuffle: 90 };
 /** 0 or 1 in team mode, -1 for none (or "surprise me" as a choice). */
 export type Team = -1 | 0 | 1;
 export type Phase = 'lobby' | 'countdown' | 'playing' | 'roundEnd' | 'matchEnd';
@@ -181,6 +181,10 @@ export interface MatchSnap {
   event: EventId | null;
   /** Team mode: points of this round and rounds won. */
   teams?: { score: [number, number]; wins: [number, number] };
+  /** Karriereleiter: steps climbed this round, per player id. */
+  ladder?: [number, number][];
+  /** Werkzeugwechsel: seconds until everybody gets the next tool. */
+  toolChange?: number;
   /** Playing the party playlist. */
   party?: boolean;
   /** Party only, after the scoreboard: choose what comes next. */
@@ -251,6 +255,8 @@ export interface Snapshot {
 export type HitSource = GadgetId | 'shove' | 'prop' | 'explosion' | 'bowling' | 'fall' | 'impact' | 'drain' | 'slide' | 'bounds' | 'host' | 'deadline' | 'airlock' | 'crane';
 
 export type GameEvent =
+  | { k: 'ladder'; id: number; step: number; up: boolean }
+  | { k: 'tool'; tool: GadgetId }
   | { k: 'hit'; target: number; attacker: number; source: HitSource; damage: number; pos: V3; ragdoll: boolean }
   | { k: 'ko'; victim: number; killer: number; source: HitSource; ringout: boolean }
   | { k: 'use'; id: number; gadget: GadgetId | 'shove' | 'throw' | 'grab'; pos: V3; dir: V3; end?: V3 }

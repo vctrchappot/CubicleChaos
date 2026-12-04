@@ -1,3 +1,4 @@
+import type { GadgetId } from '../../../shared/content.ts';
 import type { MatchSettings, ModeId } from '../../../shared/protocol.ts';
 import type { Game } from '../game.ts';
 import type { Player } from '../types.ts';
@@ -16,6 +17,9 @@ export interface GameMode {
   /** Somebody else's hit or shove landed. */
   onHit?(game: Game, target: Player, attacker: Player): void;
   speedMul?(game: Game, player: Player): number;
+  /** The mode deals the tool: this one instead of the player's own two. */
+  arsenal?(game: Game, player: Player): GadgetId | null;
+  damageMul?(game: Game): number;
   /** Whether eliminated players come back during the round. */
   respawns: boolean;
   totalRounds(settings: MatchSettings): number;

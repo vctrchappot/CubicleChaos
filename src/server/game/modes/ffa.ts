@@ -3,7 +3,7 @@ import type { GameMode } from './types.ts';
 
 export const FFA_POINTS = { knockOut: 1, ringOut: 2, selfOut: -1 };
 
-const best = (players: Player[], value: (p: Player) => number): Player[] => {
+export const best = (players: Player[], value: (p: Player) => number): Player[] => {
   if (players.length === 0) return [];
   const top = Math.max(...players.map(value));
   return players.filter((p) => value(p) === top);

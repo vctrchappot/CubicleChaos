@@ -1,5 +1,5 @@
 import type { Balance } from '../shared/balance.ts';
-import { FIGURES, FIGURE_IDS, GADGETS, GADGET_IDS, PLAYER_COLORS, TEAMS } from '../shared/content.ts';
+import { FIGURES, FIGURE_IDS, GADGETS, GADGET_IDS, LADDER, PLAYER_COLORS, TEAMS } from '../shared/content.ts';
 import { MAPS } from '../shared/maps/index.ts';
 import { MODE_NAMES } from '../shared/protocol.ts';
 import { EVENTS } from '../shared/events.ts';
@@ -62,7 +62,7 @@ function buildLogos(): void {
 
 const LIMITS = { rounds: [1, 10], winsNeeded: [1, 10], roundTime: [30, 300], bots: [0, 11], partyRounds: [2, 12] } as const;
 
-const MODE_ICONS = { ffa: '🥊', lms: '🧍', teams: '⚔️', mug: '☕', chair: '🪑', deadline: '💣', ball: '⚽' } as const;
+const MODE_ICONS = { ffa: '🥊', lms: '🧍', teams: '⚔️', mug: '☕', chair: '🪑', deadline: '💣', ball: '⚽', ladder: '🪜', shuffle: '🔀' } as const;
 
 /** One sentence that says what to do, shown before every round and on the vote cards. */
 const MODE_BRIEF = {
@@ -73,9 +73,13 @@ const MODE_BRIEF = {
   chair: 'Bleib allein beim goldenen Sessel und sammle Punkte.',
   deadline: 'Du hast die Bombe? Berühre oder triff jemanden, bevor sie hochgeht.',
   ball: 'Befördert den Riesenball mit allem, was ihr habt, ins gegnerische Tor.',
+  ladder: 'Jedes K.O. befördert dich zum nächsten Werkzeug. Wer die Leiter zuerst durchhat, gewinnt.',
+  shuffle: 'Alle haben dasselbe Werkzeug, und es wechselt regelmässig. Sammelt K.O.s!',
 } as const;
 
 const MODE_HELP = {
+  ladder: `Alle starten gleich. Jedes K.O. befördert dich eine Stufe (${LADDER.length} Werkzeuge). Wirst du mit blossen Händen erledigt, geht es eine zurück.`,
+  shuffle: 'Wie Free for All, aber alle haben dasselbe Werkzeug. Es wird regelmässig für alle gleichzeitig getauscht.',
   ball: 'Rot gegen Blau, ein riesiger Ball, zwei Tore. Schubsen, Faustwerfer, Laubbläser, Hammer: alles, was drückt, zählt.',
   chair: 'Bleib allein beim goldenen Sessel: Du sammelst laufend Punkte. Sind zwei im Kreis, zählt nichts. Er zieht alle 22 s um.',
   deadline: 'Die Bombe tickt. Berühre oder triff jemanden, um sie loszuwerden. Wer sie bei null hat, fliegt raus; alle anderen bekommen 1 Punkt.',
@@ -353,6 +357,10 @@ export class Ui {
     for (const node of document.querySelectorAll<HTMLElement>('[data-only]')) node.hidden = !node.dataset.only!.split(' ').includes(s.mode);
     setText($('time-label'), s.mode === 'lms' ? '🚨 Sekunden bis Feueralarm' : '⏱️ Rundenzeit (s)');
     setText($('mode-help'), MODE_HELP[s.mode]);
+    // Here the mode hands out the tools; the own choice waits for the next match.
+    const dealt = s.kind === 'custom' && (s.mode === 'ladder' || s.mode === 'shuffle');
+    $('loadout-card').classList.toggle('dealt', dealt);
+    setText($('loadout-badge'), dealt ? 'gibt der Modus vor' : '2 wählen');
     $('start').hidden = !host;
     $('host-hint').hidden = host;
   }
@@ -501,13 +509,22 @@ export class Ui {
 
   /** Score chips below the clock. */
   private standing(match: MatchSnap, players: LobbyPlayer[], me: LobbyPlayer | undefined): void {
-    type Chip = { className: string; label: string; value: number; color?: string; face?: LobbyPlayer };
+    type Chip = { className: string; label: string; value: number | string; color?: string; face?: LobbyPlayer };
     const chips: Chip[] = [];
     // In the playlist round wins are what counts in the end.
     if (match.party && me) chips.push({ className: 'text', label: '🏆 Deine Siege', value: me.wins });
     if (match.teams && me && me.team >= 0) {
       for (const side of [0, 1] as const) chips.push({ className: 'team', label: TEAMS[side].name, value: match.teams.score[side], color: TEAMS[side].color });
       chips.push({ className: 'me', label: `Du (Team ${TEAMS[me.team as 0 | 1].name})`, value: me.score, face: me });
+    } else if (match.ladder) {
+      // Steps count here, not points.
+      const steps = new Map(match.ladder);
+      const step = (id: number) => `${Math.min(steps.get(id) ?? 0, LADDER.length - 1) + 1}/${LADDER.length}`;
+      const leader = [...players].sort((a, b) => (steps.get(b.id) ?? 0) - (steps.get(a.id) ?? 0))[0];
+      if (me && leader) {
+        chips.push({ className: 'me', label: '🪜 Deine Stufe', value: step(me.id), face: me });
+        chips.push({ className: '', label: `👑 ${leader.name}`, value: step(leader.id), face: leader });
+      }
     } else if (match.mode !== 'lms') {
       const leader = [...players].sort((a, b) => b.score - a.score)[0];
       if (me && leader) {
@@ -521,6 +538,9 @@ export class Ui {
       const holder = this.player(this.zone.holder);
       const state = this.zone.contested ? 'umkämpft' : holder ? holder.name : 'frei';
       chips.push({ className: 'text', label: `🪑 ${state} · Umzug`, value: this.zone.left });
+    }
+    if (match.toolChange !== undefined && match.phase === 'playing') {
+      chips.push({ className: match.toolChange <= 3 ? 'text hot' : 'text', label: '🔀 Wechsel in', value: match.toolChange });
     }
     const bomb = this.bomb;
     if (bomb && match.phase === 'playing') {
@@ -571,6 +591,7 @@ export class Ui {
 
   private gadgetHud(self: SelfState, balance: Balance): void {
     const container = $('gadgets');
+    while (container.children.length > self.gadgets.length) container.lastElementChild!.remove();
     while (container.children.length < self.gadgets.length) {
       const card = el('div', 'gadget');
       const icon = el('img');
