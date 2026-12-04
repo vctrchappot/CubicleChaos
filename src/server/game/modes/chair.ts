@@ -16,6 +16,8 @@ export interface Chair {
   /** Player scoring right now, 0 if empty or contested. */
   holder: number;
   contested: boolean;
+  /** Whose seconds are being counted; a short scuffle does not wipe them. */
+  last: number;
   /** Seconds of sitting that have not been turned into a point yet. */
   held: number;
 }
@@ -33,6 +35,7 @@ function move(game: Game, chair: Chair): void {
   chair.left = game.balance.chair.moveTime;
   chair.holder = 0;
   chair.contested = false;
+  chair.last = 0;
   chair.held = 0;
   game.emit({ k: 'zone', state: 'moved', id: 0, pos: roundPos(chair.pos) });
 }
@@ -55,7 +58,7 @@ export const chair: GameMode = {
   isMatchOver: ffa.isMatchOver,
   matchWinners: ffa.matchWinners,
   reset(game) {
-    game.chair = { pos: v3(game.map.goal.x, game.map.goal.y, game.map.goal.z), spot: 0, left: game.balance.chair.moveTime, holder: 0, contested: false, held: 0 };
+    game.chair = { pos: v3(game.map.goal.x, game.map.goal.y, game.map.goal.z), spot: 0, left: game.balance.chair.moveTime, holder: 0, contested: false, last: 0, held: 0 };
   },
   update(game, dt) {
     const item = game.chair!;
@@ -66,10 +69,13 @@ export const chair: GameMode = {
     const holder = inside.length === 1 ? inside[0]! : null;
     if ((holder?.id ?? 0) !== item.holder) {
       item.holder = holder?.id ?? 0;
-      item.held = 0;
       if (holder) {
         holder.protection = 0;
-        game.emit({ k: 'zone', state: 'taken', id: holder.id, pos: roundPos(item.pos) });
+        if (holder.id !== item.last) {
+          item.last = holder.id;
+          item.held = 0;
+          game.emit({ k: 'zone', state: 'taken', id: holder.id, pos: roundPos(item.pos) });
+        }
       }
     }
     if (!holder) return;

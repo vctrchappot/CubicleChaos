@@ -32,6 +32,7 @@ export class Input {
   onFirstLock: () => void = () => {};
   onUnlock: () => void = () => {};
   onClick: () => void = () => {};
+  onEmote: (index: number) => void = () => {};
   enabled = false;
   private held = 0;
   private latched = 0;
@@ -53,6 +54,7 @@ export class Input {
       if (e.code === 'Digit1') this.slot = 0;
       else if (e.code === 'Digit2') this.slot = 1;
       else if (e.code === 'KeyQ') this.slot = 1 - this.slot;
+      else if (e.code === 'Digit3' || e.code === 'Digit4' || e.code === 'Digit5') this.onEmote(Number(e.code.slice(5)) - 3);
       const bit = KEYS[e.code];
       if (bit) {
         this.held |= bit;

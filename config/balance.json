@@ -199,9 +199,9 @@
     "carrierKnockbackMul": 0.6
   },
   "chair": {
-    "radius": 2.4,
+    "radius": 2.1,
     "moveTime": 22,
-    "pointInterval": 1
+    "pointInterval": 0.6
   },
   "deadline": {
     "fuse": 15,
@@ -215,6 +215,8 @@
   },
   "events": {
     "lowGravityScale": 0.45,
+    "turboSpeed": 1.3,
+    "bouncyKnockback": 1.65,
     "slipperyFriction": 0.18,
     "slipperyAccel": 0.4,
     "bananaInterval": 0.8,

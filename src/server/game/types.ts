@@ -72,6 +72,14 @@ export interface Player {
   power: { id: EffectId; rolling: number; left: number; total: number } | null;
   /** Seconds spent outside the arena. */
   outside: number;
+  /** Knock-outs without being knocked out, and in quick succession. */
+  streak: number;
+  multi: number;
+  lastKoTime: number;
+  /** Who got this player last, for revenge. */
+  nemesis: number;
+  emote: { id: number; left: number } | null;
+  emoteTime: number;
   /** Remaining time the eliminated body stays in the world. */
   bodyTimer: number;
   reel: { point: V3; time: number; item: number } | null;

@@ -127,6 +127,7 @@
         <div><dt>Rechtsklick / F</dt><dd>Schubsen</dd></div>
         <div><dt>E</dt><dd>Nehmen / Ablegen</dd></div>
         <div><dt>1 · 2 · Q · Rad</dt><dd>Gadget wechseln</dd></div>
+        <div><dt>3 · 4 · 5</dt><dd>Tanzen, Winken, Auslachen</dd></div>
         <div><dt>Tab</dt><dd>Punktestand</dd></div>
         <div><dt>Esc</dt><dd>Menü</dd></div>
       </dl>
@@ -156,6 +157,7 @@
     </div>
     <div id="gadgets"></div>
 
+    <div id="announce"><strong></strong><span></span></div>
     <div id="banner"></div>
     <div id="subbanner"></div>
     <div id="power" hidden>
@@ -198,6 +200,7 @@
       <label class="slider">Sichtfeld <output></output><input type="range" id="fov" min="80" max="115" step="1"></label>
       <label class="slider">Lautstärke <output></output><input type="range" id="volume" min="0" max="1" step="0.05"></label>
       <label class="check"><input type="checkbox" id="shadows"> Schatten (aus = schneller)</label>
+      <label class="check"><input type="checkbox" id="voice"> Ansager-Stimme bei Serien</label>
       <div class="menu-actions">
         <button type="button" id="abort" hidden>Match abbrechen</button>
         <button type="button" id="leave" class="danger">Büro verlassen</button>

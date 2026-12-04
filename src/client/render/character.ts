@@ -37,6 +37,9 @@ export interface CharacterPose {
   effect?: EffectId;
   /** Won the round and celebrates. */
   cheer?: boolean;
+  /** Running emote: 0 dance, 1 wave, 2 laugh. */
+  emote?: number;
+  bigHead?: boolean;
 }
 
 type PartName = 'torso' | 'head' | 'armL' | 'armR' | 'legL' | 'legR';
@@ -177,6 +180,43 @@ export class Character {
       set(J.HandR, 0.55 + wave, 1.84 + hop, 0.05);
       return;
     }
+    if (pose.emote === 0) {
+      // Disco: hips to the beat, arms taking turns.
+      const beat = time * 8;
+      const sway = Math.sin(beat / 2) * 0.16;
+      const dip = Math.abs(Math.sin(beat)) * 0.12;
+      const up = Math.sin(beat / 2) > 0;
+      set(J.Pelvis, sway, 0.76 + dip, 0);
+      set(J.Chest, sway * 0.4, 1.18 + dip, 0);
+      set(J.Head, -sway * 0.3, 1.6 + dip, 0);
+      set(J.FootL, -0.24, SOLE + (up ? 0 : dip), 0);
+      set(J.FootR, 0.24, SOLE + (up ? dip : 0), 0);
+      set(J.HandL, up ? -0.55 : -0.2, up ? 1.95 : 0.95, 0.15);
+      set(J.HandR, up ? 0.2 : 0.55, up ? 0.95 : 1.95, 0.15);
+      return;
+    }
+    if (pose.emote === 1) {
+      set(J.Pelvis, 0, 0.82, 0);
+      set(J.Chest, 0.03, 1.24, 0);
+      set(J.Head, 0.06, 1.66, 0);
+      set(J.FootL, -0.15, SOLE, 0);
+      set(J.FootR, 0.15, SOLE, 0);
+      set(J.HandL, -0.34, 0.86, 0);
+      set(J.HandR, 0.5 + Math.sin(time * 11) * 0.22, 1.82, 0.08);
+      return;
+    }
+    if (pose.emote === 2) {
+      // Pointing and shaking with laughter.
+      const shake = Math.sin(time * 18) * 0.04;
+      set(J.Pelvis, 0, 0.78 + shake * 0.5, -0.06);
+      set(J.Chest, 0, 1.15 + shake, 0.08);
+      set(J.Head, 0, 1.55 + shake, 0.18);
+      set(J.FootL, -0.2, SOLE, 0);
+      set(J.FootR, 0.2, SOLE, 0);
+      set(J.HandL, -0.12, 0.98 + shake, 0.22);
+      set(J.HandR, 0.2, 1.25 + shake, 0.68);
+      return;
+    }
     if (pose.slide) {
       set(J.Pelvis, 0, 0.35, -0.05);
       set(J.Chest, 0, 0.66, -0.35);
@@ -307,6 +347,8 @@ export class Character {
       this.torso.quaternion.setFromUnitVectors(UP, spine).multiply(facing);
     }
     this.head.position.copy(j[J.Head]!);
+    this.head.scale.setScalar(pose.bigHead ? 2.1 : 1);
+    if (pose.bigHead) this.head.position.y += 0.22;
     if (pose.ragdoll) {
       this.head.quaternion.copy(this.torso.quaternion);
     } else {
@@ -331,7 +373,7 @@ export class Character {
       for (const child of [...this.gadgetHolder.children]) disposeTree(child);
       this.gadgetHolder.add(bake(gadgetModel(pose.gadget)));
     }
-    this.gadgetHolder.visible = !pose.carrying && !pose.ragdoll && !pose.cheer;
+    this.gadgetHolder.visible = !pose.carrying && !pose.ragdoll && !pose.cheer && pose.emote === undefined;
     this.gadgetHolder.position.copy(j[J.HandR]!);
     this.gadgetHolder.rotation.set(pose.pitch, pose.yaw, 0, 'YXZ');
     if (pose.firing) this.gadgetHolder.position.y += (Math.random() - 0.5) * 0.04;
@@ -355,7 +397,7 @@ export class Character {
       material.color.set(invincible ? EFFECTS.invincible.color : pose.protected ? '#7cf2e0' : '#ffffff');
       material.opacity = 0.2 + Math.sin(time * 14) * 0.1;
     }
-    this.tag.position.set(j[J.Head]!.x, j[J.Head]!.y + 0.68, j[J.Head]!.z);
+    this.tag.position.set(j[J.Head]!.x, j[J.Head]!.y + (pose.bigHead ? 1.15 : 0.68), j[J.Head]!.z);
   }
 
   dispose(): void {

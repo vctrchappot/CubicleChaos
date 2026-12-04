@@ -10,7 +10,7 @@ import type { V3 } from '../shared/math.ts';
 import { CROUCH_EYE, STAND_EYE } from '../shared/movement.ts';
 import type { MoveResult } from '../shared/movement.ts';
 import { PlayerFlag, TICK } from '../shared/protocol.ts';
-import type { GameEvent, ItemSnap, ServerMessage, Snapshot } from '../shared/protocol.ts';
+import type { GameEvent, ItemSnap, ServerMessage, Snapshot, StreakKind } from '../shared/protocol.ts';
 import type { Audio } from './audio.ts';
 import type { Input } from './input.ts';
 import type { Net } from './net.ts';
@@ -41,12 +41,28 @@ const HIT_WORDS: Record<string, [string, string]> = {
   extinguisher: ['PFFFT!', '#ffffff'], plunger: ['PLOPP!', '#6cc4ff'], slide: ['GRÄTSCH!', '#ffffff'], taser: ['ZAPP!', '#ffe94a'], hammer: ['QUIETSCH!', '#ff9ad5'],
 };
 
+/** Banner, spoken words and small print of an announcement. */
+const STREAKS: Record<StreakKind, (name: string, victim: string) => [string, string, string]> = {
+  first: (n) => ['ERSTER KAFFEE!', 'Erster Kaffee!', `${n} eröffnet die Runde`],
+  double: (n) => ['DOPPELSCHLAG!', 'Doppelschlag!', n],
+  triple: (n) => ['DREIERPACK!', 'Dreierpack!', n],
+  spree: (n) => ['LÄUFT BEI DIR!', `Läuft bei ${n}!`, `${n} · 3 in Folge`],
+  unstoppable: (n) => ['UNAUFHALTBAR!', `${n} ist unaufhaltbar!`, `${n} · 5 in Folge`],
+  boss: (n) => ['CHEFETAGE!', `${n} gehört in die Chefetage!`, `${n} ist nicht zu bremsen`],
+  revenge: (n, v) => ['RACHE!', 'Rache!', `${n} zahlt es ${v} heim`],
+  shutdown: (n, v) => ['SPIELVERDERBER!', 'Spielverderber!', `${n} stoppt die Serie von ${v}`],
+};
+
 /** Everything that happens once connected: rendering, prediction and feedback. */
 export class Session {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(68, 1, 0.05, 700);
   private readonly sun: THREE.DirectionalLight;
+  private readonly fill: THREE.HemisphereLight;
+  private readonly flashlight = new THREE.SpotLight('#fff3d0', 0, 26, 0.55, 0.45, 1);
+  private dark = false;
+  private lastSecond = 0;
   private readonly effects: Effects;
   private readonly viewModel = new ViewModel();
   private level: Level;
@@ -93,7 +109,12 @@ export class Session {
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.autoClear = false;
 
-    this.sun = lightScene(this.scene);
+    ({ sun: this.sun, fill: this.fill } = lightScene(this.scene));
+    // The flashlight of the power cut hangs on the camera.
+    this.flashlight.position.set(0.15, -0.1, 0);
+    this.flashlight.target.position.set(0, 0, -1);
+    this.camera.add(this.flashlight, this.flashlight.target);
+    this.scene.add(this.camera);
     this.setShadows(prefs.shadows);
 
     this.effects = new Effects(this.scene);
@@ -105,6 +126,7 @@ export class Session {
     this.resize();
 
     input.onClick = () => this.cycleSpectator();
+    input.onEmote = (e) => this.net()?.send({ t: 'emote', e });
     input.onUnlock = () => {
       if (this.inGame && this.replica.latest?.match.phase !== 'matchEnd') this.ui.menu(true);
     };
@@ -168,6 +190,8 @@ export class Session {
       }
       case 'world': {
         if (this.replica.map.id !== msg.mapId) {
+          // A new level starts with the lights on.
+          this.setDark(false);
           this.level.dispose();
           this.replica.applyWorld(msg);
           this.level = new Level(this.scene, this.replica.map);
@@ -357,6 +381,14 @@ export class Session {
           this.ui.toast(`💣 ${this.ui.player(e.id)?.name ?? ''} hat die Deadline`);
         }
         break;
+      case 'streak': {
+        const name = this.ui.player(e.id)?.name ?? '';
+        const [title, spoken, detail] = STREAKS[e.kind](name, this.ui.player(e.victim)?.name ?? '');
+        this.ui.announce(title, detail, mine(e.id));
+        this.audio.play('announce', undefined, mine(e.id) ? 1.2 : 0.8);
+        if (this.prefs.voice) this.audio.say(spoken);
+        break;
+      }
       case 'swap': {
         for (const at of [e.a, e.b]) {
           this.effects.burst({ x: at.x, y: at.y + 1, z: at.z }, { count: 34, colors: ['#e93d82', '#ffffff', '#d6b3f2'], speed: 4, size: 0.1, life: 0.6, gravity: -2 });
@@ -495,7 +527,10 @@ export class Session {
       this.updateBomb(snap, dt, firstPerson);
       this.updateMarker(snap);
       this.level.update(this.time, snap.coffee, snap.boxes);
+      this.setDark(snap.match.event === 'blackout');
+      this.countDown(snap);
     } else {
+      this.setDark(false);
       this.orbitCamera();
       this.level.update(this.time, [0, 1, 2, 3], []);
     }
@@ -556,11 +591,31 @@ export class Session {
     this.camera.lookAt(0, 1, 0);
   }
 
+  private setDark(dark: boolean): void {
+    if (dark === this.dark) return;
+    this.dark = dark;
+    this.fill.intensity = dark ? 0.32 : 1.95;
+    this.sun.intensity = dark ? 0.08 : 1.55;
+    this.flashlight.intensity = dark ? 38 : 0;
+    const sky = dark ? '#141c34' : '#cfe6f1';
+    (this.scene.background as THREE.Color).set(sky);
+    this.scene.fog!.color.set(sky);
+    this.level.setDark(dark);
+  }
+
+  /** The last five seconds of a round tick audibly. */
+  private countDown(snap: Snapshot): void {
+    const second = snap.match.phase === 'playing' && !snap.match.suddenDeath ? Math.ceil(snap.match.timeLeft) : 0;
+    if (second !== this.lastSecond && second > 0 && second <= 5) this.audio.play('beep');
+    this.lastSecond = second;
+  }
+
   /** Returns true when the view is first person. */
   private updateCamera(snap: Snapshot, dt: number): boolean {
     const self = snap.self;
     const replica = this.replica;
-    const first = !!self?.alive && !self.ragdoll;
+    const emoting = !!self?.alive && !self.ragdoll && replica.viewPlayer(this.myId)?.snap.e !== undefined;
+    const first = !!self?.alive && !self.ragdoll && !emoting;
     const dir = viewDir(this.input.yaw, this.input.pitch);
 
     if (first) {
@@ -600,7 +655,8 @@ export class Session {
       if (focus) {
         const ragdoll = focus.snap.f & PlayerFlag.Ragdoll;
         const target = new THREE.Vector3(focus.x, focus.y + (ragdoll ? 0.4 : 1.5), focus.z);
-        const back = { x: -dir.x, y: -dir.y + 0.25, z: -dir.z };
+        // Posing is best seen from the front.
+        const back = emoting ? { x: -Math.sin(this.input.yaw), y: 0.2, z: -Math.cos(this.input.yaw) } : { x: -dir.x, y: -dir.y + 0.25, z: -dir.z };
         const length = Math.hypot(back.x, back.y, back.z);
         const unit = { x: back.x / length, y: back.y / length, z: back.z / length };
         const wall = replica.world.raycast(target, unit, 3.8, true);
@@ -748,6 +804,7 @@ export class Session {
         carrying: view.snap.carry > 0, firing: !!(f & PlayerFlag.Firing),
         immune: !!(f & PlayerFlag.Immune), protected: !!(f & PlayerFlag.Protected), effect: view.snap.fx,
         cheer: (snap.match.phase === 'roundEnd' || snap.match.phase === 'matchEnd') && snap.match.winners.includes(s.id),
+        emote: view.snap.e, bigHead: snap.match.event === 'bigheads',
       };
       entry.model.update(pose, dt, this.time, this.replica.world);
       // Right in front of the camera a name tag would fill the screen.

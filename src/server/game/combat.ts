@@ -1,12 +1,12 @@
 import { add, clamp, length, scale, v3 } from '../../shared/math.ts';
 import type { V3 } from '../../shared/math.ts';
 import { Button, CROUCH_HEIGHT, STAND_HEIGHT, createMoveState, heightOf, isSpaceFree } from '../../shared/movement.ts';
-import type { HitSource } from '../../shared/protocol.ts';
+import type { HitSource, StreakKind } from '../../shared/protocol.ts';
 import type { Game } from './game.ts';
 import { activeEffect, effectTuning } from './powerups.ts';
 import { dropCarried } from './hands.ts';
 import { RAGDOLL_HALF, RAGDOLL_RADIUS } from './physics.ts';
-import { allied, playerCenter, playerVelocity } from './queries.ts';
+import { allied, playerCenter, playerVelocity, targetable } from './queries.ts';
 import type { HitParams, Player } from './types.ts';
 
 export const roundPos = (p: V3): V3 => v3(Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100, Math.round(p.z * 100) / 100);
@@ -29,6 +29,7 @@ export function applyHit(game: Game, target: Player, hit: HitParams): boolean {
   let ragdoll = hit.ragdoll;
   const effect = activeEffect(target);
   knockback *= effectTuning(game, target)?.knockbackMul ?? 1;
+  if (game.event === 'bouncy') knockback *= game.balance.events.bouncyKnockback;
   if (effect === 'steady') ragdoll = 0;
   // Clinging to the prize: harder to push around while carrying it.
   if (game.mug?.carrier === target.id) knockback *= game.balance.mug.carrierKnockbackMul;
@@ -47,6 +48,7 @@ export function applyHit(game: Game, target: Player, hit: HitParams): boolean {
   if (ragdoll > 0 || strength > 6) dropCarried(game, target);
   if (ragdoll > 0 || strength > game.balance.mug.dropStrength) game.mode.disrupt?.(game, target);
   stopReel(game, target);
+  target.emote = null;
   for (const g of target.gadgets) g.windup = 0;
 
   if (target.ragdoll) {
@@ -225,4 +227,30 @@ export function knockOut(game: Game, victim: Player, killerId: number, source: H
     game.mode.onKnockOut(game, victim, killer ?? null, ringout);
   }
   game.emit({ k: 'ko', victim: victim.id, killer: killer?.id ?? 0, source, ringout });
+  if (game.phase === 'playing' && !byHost) trackStreaks(game, victim, killer ?? null);
+}
+
+/** Knock-outs in a row, in quick succession, revenge: whatever is worth shouting about. */
+function trackStreaks(game: Game, victim: Player, killer: Player | null): void {
+  const ended = victim.streak;
+  victim.streak = 0;
+  victim.multi = 0;
+  if (!killer) return;
+  killer.streak++;
+  killer.multi = game.time - killer.lastKoTime < 4 ? killer.multi + 1 : 1;
+  killer.lastKoTime = game.time;
+  const revenge = killer.nemesis === victim.id;
+  if (revenge) killer.nemesis = 0;
+  victim.nemesis = killer.id;
+  const first = !game.firstBlood;
+  game.firstBlood = true;
+  const n = killer.streak;
+  // Only the biggest news gets shouted.
+  const kind: StreakKind | null = n === 3 ? 'spree' : n === 5 ? 'unstoppable' : n >= 7 && n % 2 === 1 ? 'boss'
+    : killer.multi === 2 ? 'double' : killer.multi >= 3 ? 'triple'
+    : ended >= 3 ? 'shutdown' : revenge ? 'revenge' : first ? 'first' : null;
+  if (kind) game.emit({ k: 'streak', id: killer.id, victim: victim.id, kind });
+  // Bots like to rub it in, when nobody is close enough to punish it.
+  const busy = [...game.players.values()].some((p) => p !== killer && targetable(p) && Math.hypot(p.move.x - killer.move.x, p.move.z - killer.move.z) < 7);
+  if (killer.bot && !busy && game.random() < 0.3) game.emote(killer.id, game.random() < 0.5 ? 0 : 2);
 }

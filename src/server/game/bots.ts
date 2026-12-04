@@ -175,6 +175,8 @@ export function think(game: Game, p: Player, bot: BotBrain, dt: number): InputCm
   const command = (): InputCmd => ({ seq: bot.seq, buttons, yaw: bot.yaw, pitch: bot.pitch, slot: bot.slot, viewTime: game.time - 0.05 });
 
   if (!p.alive) return command();
+  // Showing off: stand still and enjoy it.
+  if (p.emote && !p.ragdoll) return command();
   if (p.ragdoll) {
     if (r() < 0.05) buttons |= Button.Jump;
     return command();

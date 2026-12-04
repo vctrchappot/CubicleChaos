@@ -155,17 +155,18 @@ describe('Chefsessel', () => {
     return { game, a, b };
   }
 
-  test('sitting alone scores once a second, company stops it', () => {
+  test('sitting alone scores steadily, company stops it', () => {
     const { game, a, b } = two();
     const { x, y, z } = game.chair!.pos;
     place(a, x, y, z);
     run(game, 3.1);
-    assert.equal(a.stats.score, 3);
+    const earned = Math.floor(3.1 / DEFAULT_BALANCE.chair.pointInterval);
+    assert.equal(a.stats.score, earned);
     assert.equal(game.chair!.holder, a.id);
     place(b, x + 1.2, y, z);
     run(game, 3);
     assert.equal(game.chair!.contested, true);
-    assert.equal(a.stats.score, 3);
+    assert.equal(a.stats.score, earned);
     assert.equal(b.stats.score, 0);
     game.dispose();
   });
@@ -226,6 +227,23 @@ describe('Deadline', () => {
     assert.equal(holder.stats.score, 0);
     assert.deepEqual(others.map((p) => p.stats.score), [1, 1]);
     assert.equal(game.deadline!.holder, 0);
+    game.dispose();
+  });
+});
+
+describe('Deadline: kein Entkommen', () => {
+  test('a knocked-out holder leaves it to the closest player', () => {
+    const game = newGame({ mode: 'deadline', roundTime: 60 });
+    const players = [1, 2, 3].map((id) => join(game, id));
+    goLive(game);
+    players.forEach((p, i) => place(p, 15, 0, -5 + i * 5));
+    run(game, DEFAULT_BALANCE.deadline.pause + 0.5);
+    const holder = game.players.get(game.deadline!.holder)!;
+    const left = game.deadline!.left;
+    knockOut(game, holder, 0, 'fall', false);
+    run(game, 0.05);
+    assert.ok(game.deadline!.holder && game.deadline!.holder !== holder.id);
+    assert.ok(game.deadline!.left < left, 'the fuse keeps burning');
     game.dispose();
   });
 });

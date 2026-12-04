@@ -137,6 +137,9 @@ export class Room {
         // The client reports its measured round trip with the next ping.
         if (typeof msg.rtt === 'number') member.ping = int(msg.rtt, 0, 999, 0);
         break;
+      case 'emote':
+        this.game?.emote(member.id, msg.e);
+        break;
       case 'loadout':
         member.loadout = sanitizeLoadout(msg.loadout);
         this.game?.setLoadout(member.id, member.loadout);

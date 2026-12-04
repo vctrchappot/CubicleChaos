@@ -574,6 +574,18 @@ export class Ui {
     });
   }
 
+  /** Big news about somebody's knock-outs. */
+  announce(title: string, detail: string, mine: boolean): void {
+    const node = $('announce');
+    const [head, sub] = node.children as unknown as HTMLElement[];
+    head!.textContent = title;
+    sub!.textContent = detail;
+    node.classList.toggle('mine', mine);
+    node.classList.remove('show');
+    void node.offsetWidth;
+    node.classList.add('show');
+  }
+
   banner(text: string, seconds = 1.6): void {
     const node = $('banner');
     node.textContent = text;
@@ -614,6 +626,7 @@ export class Ui {
   }
 
   clearFeed(): void {
+    $('announce').classList.remove('show');
     $('feed').replaceChildren();
   }
 

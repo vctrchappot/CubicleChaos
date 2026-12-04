@@ -25,6 +25,7 @@ function sky(): THREE.Group {
   dome.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   const background = new THREE.Mesh(dome, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false }));
   background.renderOrder = -1;
+  background.name = 'sky';
 
   const random = makeRandom(7);
   const puffs = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshLambertMaterial({ color: '#ffffff', emissive: '#8c98a4', flatShading: true, fog: false }), 12 * 5);

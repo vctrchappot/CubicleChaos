@@ -6,6 +6,10 @@ export const EVENTS = {
   lowgravity: { name: 'Mondschwerkraft', hint: 'Alles fliegt weiter und fällt langsamer.' },
   bananas: { name: 'Bananenregen', hint: 'Augen auf den Boden!' },
   slippery: { name: 'Frisch gebohnert', hint: 'Bremsen ist Glückssache.' },
+  turbo: { name: 'Espresso für alle', hint: 'Alle sind viel schneller.' },
+  bouncy: { name: 'Gummiball-Büro', hint: 'Jeder Treffer schleudert viel weiter.' },
+  bigheads: { name: 'Dicke Köpfe', hint: 'Zu viel Lob von oben.' },
+  blackout: { name: 'Stromausfall', hint: 'Taschenlampen an!' },
 } as const;
 
 export type EventId = keyof typeof EVENTS;
@@ -16,6 +20,9 @@ export function movementFor(balance: Balance, event: EventId | null): Balance['m
   const m = balance.movement;
   const e = balance.events;
   if (event === 'lowgravity') return { ...m, gravity: m.gravity * e.lowGravityScale };
+  if (event === 'turbo') {
+    return { ...m, walkSpeed: m.walkSpeed * e.turboSpeed, sprintSpeed: m.sprintSpeed * e.turboSpeed, crouchSpeed: m.crouchSpeed * e.turboSpeed, slideSpeed: m.slideSpeed * e.turboSpeed };
+  }
   if (event === 'slippery') return { ...m, friction: m.friction * e.slipperyFriction, groundAccel: m.groundAccel * e.slipperyAccel };
   return m;
 }

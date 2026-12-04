@@ -12,12 +12,14 @@ export interface Prefs {
   fov: number;
   volume: number;
   shadows: boolean;
+  /** Spoken announcements. */
+  voice: boolean;
 }
 
 const KEY = 'cubicle-chaos:prefs';
 const TOKEN = 'cubicle-chaos:token';
 
-const defaults: Prefs = { name: '', loadout: ['boxer', 'taser'], sensitivity: 1, fov: 100, volume: 0.6, shadows: true };
+const defaults: Prefs = { name: '', loadout: ['boxer', 'taser'], sensitivity: 1, fov: 100, volume: 0.6, shadows: true, voice: true };
 
 export function loadPrefs(): Prefs {
   try {

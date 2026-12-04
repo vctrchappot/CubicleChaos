@@ -9,7 +9,7 @@ import { add, clamp, makeRandom, round, scale, v3, viewDir } from '../../shared/
 import { Button, createMoveState, heightOf, stepMovement } from '../../shared/movement.ts';
 import type { SoftObstacle, StickyZone } from '../../shared/movement.ts';
 import { effectMovement } from '../../shared/powerups.ts';
-import { PlayerFlag, SNAPSHOT_EVERY, TICK } from '../../shared/protocol.ts';
+import { EMOTES, PlayerFlag, SNAPSHOT_EVERY, TICK } from '../../shared/protocol.ts';
 import type {
   BombSnap, GameEvent, InputCmd, ItemSnap, Loadout, MatchSettings, MatchSnap, MugSnap, Phase, PlayerSnap, PropSnap, SelfState, Snapshot, Team, ZoneSnap,
 } from '../../shared/protocol.ts';
@@ -81,6 +81,8 @@ export class Game {
   chair: Chair | null = null;
   /** Deadline mode only. */
   deadline: Deadline | null = null;
+  /** Whether anybody was knocked out in this round yet. */
+  firstBlood = false;
   /** Set when the world was reset and clients need the full state again. */
   worldDirty = true;
 
@@ -166,7 +168,7 @@ export class Game {
       move: createMoveState(0, 1, 0), yaw: 0, pitch: 0, slot: 0, nerves: this.balance.combat.maxNerves,
       alive: false, ragdoll: null, immunity: 0, protection: 0, lastHit: null, lastDamage: -100,
       gadgets: this.createGadgets(loadout), carry: 0, carryMode: 'hands', carryTime: 0, charge: 0, charging: false,
-      shoveCd: 0, respawnTimer: 0, power: null, outside: 0, bodyTimer: 0, reel: null, inputs: [], inputCredit: 0, starve: 0,
+      shoveCd: 0, respawnTimer: 0, power: null, streak: 0, multi: 0, lastKoTime: -100, nemesis: 0, emote: null, emoteTime: -100, outside: 0, bodyTimer: 0, reel: null, inputs: [], inputCredit: 0, starve: 0,
       prevButtons: 0, firing: false, ack: 0, history: [], contact: new Map(),
       stats: { score: 0, roundScore: 0, kos: 0, deaths: 0, wins: 0 },
     };
@@ -190,6 +192,15 @@ export class Game {
     if (!p || this.phase !== 'playing' || !targetable(p)) return false;
     knockOut(this, p, 0, 'host', false);
     return true;
+  }
+
+  /** Dance, wave or laugh. Anything else the player does ends it. */
+  emote(id: number, emote: number): void {
+    const p = this.players.get(id);
+    if (!p || this.phase === 'lobby' || !targetable(p) || p.ragdoll || p.carry || this.time - p.emoteTime < 0.8) return;
+    if (!Number.isInteger(emote) || emote < 0 || emote >= EMOTES.length) return;
+    p.emote = { id: emote, left: 2.8 };
+    p.emoteTime = this.time;
   }
 
   /** Disconnected players leave the field but keep their score. */
@@ -278,6 +289,7 @@ export class Game {
     p.bodyTimer = 0;
     p.respawnTimer = 0;
     p.power = null;
+    p.emote = null;
     p.outside = 0;
     p.slot = clamp(p.slot, 0, 1);
     this.emit({ k: 'spawn', id: p.id, pos: v3(p.move.x, p.move.y, p.move.z) });
@@ -302,6 +314,7 @@ export class Game {
     this.knockbackBonus = 0;
     this.winners = [];
     this.teamScore = [0, 0];
+    this.firstBlood = false;
     this.items.clear();
     this.coffee.fill(0);
     this.boxes.fill(0);
@@ -319,6 +332,8 @@ export class Game {
     for (const prop of this.props.values()) resetProp(this, prop);
     for (const p of this.players.values()) {
       p.stats.roundScore = 0;
+      p.streak = p.multi = p.nemesis = 0;
+      p.lastKoTime = -100;
       if (p.active) this.spawn(p);
     }
     this.worldDirty = true;
@@ -471,6 +486,8 @@ export class Game {
     p.ack = cmd.seq;
     p.yaw = Number.isFinite(cmd.yaw) ? cmd.yaw : p.yaw;
     p.pitch = Number.isFinite(cmd.pitch) ? clamp(cmd.pitch, -1.55, 1.55) : p.pitch;
+    // Moving or attacking ends the pose.
+    if (p.emote && buttons & ~Button.Sprint) p.emote = null;
     const slot = cmd.slot === 1 ? 1 : 0;
     if (slot !== p.slot) {
       p.gadgets[p.slot]!.windup = 0;
@@ -559,6 +576,7 @@ export class Game {
   private updateTimers(p: Player, dt: number): void {
     const c = this.balance.combat;
     p.immunity = Math.max(0, p.immunity - dt);
+    if (p.emote && ((p.emote.left -= dt) <= 0 || !p.alive || p.ragdoll)) p.emote = null;
     p.protection = Math.max(0, p.protection - dt);
     updatePower(this, p, dt);
     const rate = effectTuning(this, p)?.cooldownRate ?? 1;
@@ -745,6 +763,7 @@ export class Game {
     };
     const effect = p.alive ? activeEffect(p) : null;
     if (effect) snap.fx = effect;
+    if (p.emote) snap.e = p.emote.id;
     if (p.ragdoll) {
       const q = p.ragdoll.body.rotation();
       snap.q = [round(q.x), round(q.y), round(q.z), round(q.w)];

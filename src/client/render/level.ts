@@ -306,6 +306,7 @@ export class Level {
       frame.castShadow = false;
       const lamp = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.04, 0.5), new THREE.MeshBasicMaterial({ color: '#fffdf2' }));
       lamp.position.set(d.x, d.y - 0.03, d.z);
+      lamp.name = 'lamp';
       this.root.add(frame, lamp);
     } else if (d.kind === 'beam') {
       const beam = box(d.w!, d.h!, d.d!, '#d9d4ca', d.x, d.y, d.z);
@@ -363,6 +364,14 @@ export class Level {
     this.root.add(box(width, 58, depth, '#6c7d96', 0, -30, 0));
     for (let i = 1; i < 14; i++) this.root.add(box(width + 0.3, 0.5, depth + 0.3, '#d9dee6', 0, -i * 4, 0));
     if (d.text === 'antenna') this.root.add(cylinder(0.12, 0.12, 4, '#e5484d', -17, 9.8, -12));
+  }
+
+  /** Power cut: the ceiling lamps go out and night falls outside. */
+  setDark(dark: boolean): void {
+    this.root.traverse((o) => {
+      if (!(o instanceof THREE.Mesh) || (o.name !== 'lamp' && o.name !== 'sky')) return;
+      (o.material as THREE.MeshBasicMaterial).color.set(dark ? (o.name === 'sky' ? '#1a2442' : '#2a2c33') : o.name === 'sky' ? '#ffffff' : '#fffdf2');
+    });
   }
 
   setBroken(broken: ReadonlySet<number>): void {

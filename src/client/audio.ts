@@ -138,6 +138,7 @@ export class Audio {
       case 'uihover': this.tone(o, 'sine', 720 * jitter, 880 * jitter, 0.04, 0.05); break;
       case 'uiclick': this.tone(o, 'sine', 320 * jitter, 760 * jitter, 0.09, 0.2); this.tone(o, 'triangle', 1500, 900, 0.04, 0.06); break;
       case 'join': this.tone(o, 'triangle', 523, 523, 0.1, 0.2); this.tone(o, 'triangle', 784, 880, 0.18, 0.2, 0.09); break;
+      case 'announce': for (const [i, f] of [392, 587, 784].entries()) this.tone(o, 'sawtooth', f, f * 1.02, 0.2, 0.13 * p, i * 0.06); this.hiss(o, 'highpass', 5000, 8000, 0.3, 0.12 * p); break;
       case 'fuse': this.tone(o, 'square', 1500, 1300, 0.04, 0.16 * p); break;
       case 'zone': this.tone(o, 'triangle', 440, 660, 0.14, 0.2); this.tone(o, 'triangle', 660, 880, 0.2, 0.2, 0.12); break;
       case 'beep': this.tone(o, 'sine', 600, 600, 0.12, 0.3); break;
@@ -145,6 +146,23 @@ export class Audio {
       case 'roundend': for (const [i, f] of [392, 523, 659, 784].entries()) this.tone(o, 'triangle', f, f, 0.3, 0.25, i * 0.11); break;
       case 'alarm': for (let i = 0; i < 4; i++) { this.tone(o, 'square', 880, 880, 0.18, 0.18, i * 0.4); this.tone(o, 'square', 660, 660, 0.18, 0.18, i * 0.4 + 0.2); } break;
     }
+  }
+
+  /** The announcer. Only voices that run on this device, so no names leave it. */
+  say(text: string): void {
+    if (!this.volume || !('speechSynthesis' in window)) return;
+    const voices = speechSynthesis.getVoices().filter((v) => v.localService && v.lang.startsWith('de'));
+    const voice = voices.find((v) => v.lang === 'de-CH') ?? voices[0];
+    if (!voice) return;
+    const line = new SpeechSynthesisUtterance(text);
+    line.voice = voice;
+    line.lang = voice.lang;
+    line.volume = Math.min(1, this.volume * 1.4);
+    line.rate = 1.15;
+    line.pitch = 1.1;
+    // Old news is not worth queueing.
+    speechSynthesis.cancel();
+    speechSynthesis.speak(line);
   }
 
   /** Continuous leaf blower noise per player; call every frame while active. */

@@ -1,4 +1,5 @@
 import { add, dist, normalize, scale, sub, v3 } from '../../../shared/math.ts';
+import type { V3 } from '../../../shared/math.ts';
 import { applyHit, knockOut, roundPos } from '../combat.ts';
 import type { Game } from '../game.ts';
 import { activeEffect } from '../powerups.ts';
@@ -17,6 +18,8 @@ export interface Deadline {
   /** Who just passed it on and cannot get it back yet. */
   blocked: number;
   blockedFor: number;
+  /** Where the holder was last seen. */
+  at: V3;
 }
 
 function give(game: Game, state: Deadline, to: Player, from: number): void {
@@ -78,7 +81,7 @@ export const deadline: GameMode = {
   isMatchOver: ffa.isMatchOver,
   matchWinners: ffa.matchWinners,
   reset(game) {
-    game.deadline = { holder: 0, left: 0, pause: game.balance.deadline.pause, blocked: 0, blockedFor: 0 };
+    game.deadline = { holder: 0, left: 0, pause: game.balance.deadline.pause, blocked: 0, blockedFor: 0, at: v3(0, 0, 0) };
   },
   onHit(game, target, attacker) {
     const state = game.deadline!;
@@ -94,10 +97,15 @@ export const deadline: GameMode = {
       return;
     }
     const holder = game.players.get(state.holder);
-    // Fell out of the window or left: the next one follows shortly.
+    // Getting knocked out is no way to get rid of it: it jumps to whoever is closest, still ticking.
     if (!holder || !targetable(holder)) {
       state.holder = 0;
-      state.pause = game.balance.deadline.pause;
+      state.blocked = 0;
+      const next = [...game.players.values()].filter((p) => canTake(state, p)).sort((a, b) => dist(playerCenter(a), state.at) - dist(playerCenter(b), state.at))[0];
+      if (next) {
+        state.left = Math.max(state.left, 4);
+        give(game, state, next, 0);
+      } else state.pause = game.balance.deadline.pause;
       return;
     }
     state.left -= dt;
@@ -106,6 +114,7 @@ export const deadline: GameMode = {
       return;
     }
     const from = playerCenter(holder);
+    state.at = { ...from };
     for (const p of game.players.values()) {
       if (!canTake(state, p)) continue;
       const to = playerCenter(p);

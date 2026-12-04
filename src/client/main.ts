@@ -141,6 +141,12 @@ function bindSettings(): void {
   slider('sensitivity', (v) => v.toFixed(2), (v) => (input.sensitivity = v));
   slider('fov', (v) => `${v}°`, () => {});
   slider('volume', (v) => `${Math.round(v * 100)}%`, (v) => audio.setVolume(v));
+  const voice = document.getElementById('voice') as HTMLInputElement;
+  voice.checked = prefs.voice;
+  voice.addEventListener('change', () => {
+    prefs.voice = voice.checked;
+    savePrefs(prefs);
+  });
   const shadows = document.getElementById('shadows') as HTMLInputElement;
   shadows.checked = prefs.shadows;
   shadows.addEventListener('change', () => {
