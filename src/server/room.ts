@@ -3,12 +3,14 @@ import type { Balance } from '../shared/balance.ts';
 import { FIGURE_IDS, PLAYER_COLORS, TEAMS, isFigure } from '../shared/content.ts';
 import type { FigureId } from '../shared/content.ts';
 import { MAPS, MAP_RANDOM, MAP_ROTATE } from '../shared/maps/index.ts';
-import { MAX_PLAYERS, MODE_IDS, PROTOCOL_VERSION, ROUND_TIME } from '../shared/protocol.ts';
+import { MAX_PLAYERS, MODE_IDS, MODE_NAMES, PROTOCOL_VERSION, ROUND_TIME } from '../shared/protocol.ts';
 import type { ClientMessage, InputCmd, LobbyPlayer, Loadout, MatchSettings, Phase, ServerMessage, Team } from '../shared/protocol.ts';
 import { BOT_NAMES, createBot } from './game/bots.ts';
 import type { BotBrain } from './game/bots.ts';
 import { Game, sanitizeLoadout } from './game/game.ts';
 import { MODES } from './game/modes/index.ts';
+import { duration, entry } from './log.ts';
+import type { Log } from './log.ts';
 
 /** Where a connection comes from. */
 export interface Peer {
@@ -16,6 +18,8 @@ export interface Peer {
   local: boolean;
   /** Identifies the physical device: its address in the LAN. */
   device: string;
+  /** For the log only: where from, with what, and which of our addresses was used. */
+  description?: string;
 }
 
 /** The part of a WebSocket the room needs. */
@@ -40,6 +44,7 @@ interface Member {
   local: boolean;
   device: string;
   disconnectedAt: number;
+  connectedAt: number;
   joinedAt: number;
   ping: number;
   needsWorld: boolean;
@@ -80,11 +85,14 @@ export class Room {
   private bans: Ban[] = [];
   private lobbyDirty = false;
   private lobbyTimer = 0;
+  private lastHost = 0;
   private readonly balance: Balance;
   private readonly urls: string[];
   private readonly onePerDevice: boolean;
+  private readonly log: Log;
 
-  constructor(balance: Balance, urls: string[] = [], onePerDevice = true) {
+  constructor(balance: Balance, urls: string[] = [], onePerDevice = true, log: Log = () => {}) {
+    this.log = log;
     this.balance = balance;
     this.urls = urls;
     this.onePerDevice = onePerDevice;
@@ -173,7 +181,10 @@ export class Room {
         break;
       case 'kick': {
         const other = this.members.get(msg.id);
-        if (isHost && other && other.id !== member.id) this.eject(other, 'Du wurdest vom Host entfernt.');
+        if (isHost && other && other.id !== member.id) {
+          if (!other.bot) this.log(entry('!', other.name, `vom Host ${member.name} entfernt`));
+          this.eject(other, 'Du wurdest vom Host entfernt.');
+        }
         break;
       }
       case 'kill':
@@ -181,11 +192,16 @@ export class Room {
         break;
       case 'ban': {
         const other = this.members.get(msg.id);
-        if (isHost && other && this.bannable(other, member)) this.ban(other);
+        if (isHost && other && this.bannable(other, member)) {
+          this.log(entry('!', other.name, `vom Host ${member.name} gesperrt (Gerät ${other.device})`));
+          this.ban(other);
+        }
         break;
       }
       case 'unban':
         if (isHost) {
+          const lifted = this.bans.find((b) => b.id === msg.ban);
+          if (lifted) this.log(entry(' ', lifted.name, 'Sperre aufgehoben'));
           this.bans = this.bans.filter((b) => b.id !== msg.ban);
           this.broadcastLobby();
         }
@@ -215,7 +231,9 @@ export class Room {
   }
 
   private join(connection: Connection, msg: Extract<ClientMessage, { t: 'hello' }>, peer: Peer): number {
+    const from = peer.description ?? peer.device;
     const fail = (message: string): number => {
+      this.log(entry('!', sanitizeName(msg.name), `abgewiesen: ${message} · ${from}`));
       connection.send(JSON.stringify({ t: 'error', message, fatal: true } satisfies ServerMessage));
       connection.close(4000, 'rejected');
       return 0;
@@ -226,6 +244,7 @@ export class Room {
     const token = typeof msg.token === 'string' ? msg.token.slice(0, 64) : '';
     const humans = () => [...this.members.values()].filter((m) => !m.bot);
     let member = token ? humans().find((m) => m.token === token) : undefined;
+    let how = 'wieder verbunden';
 
     if (this.onePerDevice) {
       const seated = humans().filter((m) => m.device === peer.device);
@@ -237,13 +256,17 @@ export class Room {
       if (member?.connection) {
         member.connection.send(JSON.stringify({ t: 'error', message: 'Das Spiel läuft jetzt in einem anderen Tab.', fatal: true, replaced: true } satisfies ServerMessage));
         member.connection.close(4002, 'replaced');
+        how = 'in neuem Tab übernommen';
         member.connection = null;
         this.game?.setActive(member.id, false);
       }
       // The browser forgot its seat: during a match the device gets it back, score and all.
       const previous = seated.find((m) => !m.connection);
       if (!member && previous) {
-        if (this.game) member = previous;
+        if (this.game) {
+          member = previous;
+          how = 'wieder verbunden (am Gerät erkannt)';
+        }
         else this.remove(previous.id);
       }
     } else if (member?.connection) {
@@ -272,7 +295,11 @@ export class Room {
       member.local = peer.local;
       member.device = peer.device;
       this.game?.addPlayer(member.id, member.name, member.loadout, null, member.team);
+      how = this.game ? 'ins laufende Match eingestiegen' : 'beigetreten';
     }
+    member.connectedAt = this.now();
+    const seats = [...this.members.values()].filter((m) => !m.bot && m.connection).length;
+    this.log(entry('+', member.name, `${how} · ${from} · ${seats}/${MAX_PLAYERS} Spieler`));
 
     this.send(member, {
       t: 'welcome', id: member.id, token: member.token, host: this.hostId() === member.id,
@@ -296,17 +323,18 @@ export class Room {
       figure: pool[Math.floor(Math.random() * pool.length)]!, team: -1,
       id, name: unique, color: PLAYER_COLORS.find((c) => !used.has(c)) ?? PLAYER_COLORS[id % PLAYER_COLORS.length]!,
       token: randomBytes(16).toString('hex'), loadout, bot, connection: null, local: false, device: '',
-      disconnectedAt: 0, joinedAt: this.now() + id * 1e-6, ping: 0, needsWorld: true, lastPingTs: 0,
+      disconnectedAt: 0, connectedAt: 0, joinedAt: this.now() + id * 1e-6, ping: 0, needsWorld: true, lastPingTs: 0,
     };
     this.members.set(id, member);
     return member;
   }
 
-  disconnect(connection: Connection, memberId: number): void {
+  disconnect(connection: Connection, memberId: number, why = 'Verbindung getrennt'): void {
     const member = this.members.get(memberId);
     if (!member || member.connection !== connection) return;
     member.connection = null;
     member.disconnectedAt = this.now();
+    this.log(entry('-', member.name, `getrennt: ${why} · war ${duration(member.disconnectedAt - member.connectedAt)} verbunden`));
     this.game?.setActive(member.id, false);
     // In the lobby there is no score to protect, but keep the seat briefly for reloads.
     this.broadcastLobby();
@@ -357,11 +385,15 @@ export class Room {
       game.addPlayer(member.id, member.name, loadout, brain);
     }
     game.start();
+    const bots = [...this.members.values()].filter((m) => m.bot).length;
+    const what = game.party ? 'Party-Playlist' : `${MODE_NAMES[settings.mode]} · ${game.map.name}`;
+    this.log(entry(' ', 'Match gestartet', `${what} · ${this.members.size - bots} Spieler, ${bots} Bots`));
     for (const m of this.members.values()) m.needsWorld = true;
     this.broadcastLobby();
   }
 
   endMatch(): void {
+    if (this.game) this.log(entry(' ', 'Match beendet', 'zurück in der Lobby'));
     this.game?.dispose();
     this.game = null;
     for (const m of [...this.members.values()]) {
@@ -388,6 +420,12 @@ export class Room {
 
   broadcastLobby(): void {
     this.lobbyDirty = false;
+    const host = this.hostId();
+    if (host !== this.lastHost) {
+      this.lastHost = host;
+      const name = this.members.get(host)?.name;
+      if (name) this.log(entry(' ', name, 'ist jetzt Host'));
+    }
     const message = JSON.stringify({
       t: 'lobby', players: this.lobbyPlayers(), settings: this.settings, hostId: this.hostId(), phase: this.phase,
       bans: this.bans.map(({ id, name }) => ({ id, name })),
@@ -399,7 +437,10 @@ export class Room {
   tick(): void {
     const now = this.now();
     for (const m of this.members.values()) {
-      if (!m.bot && !m.connection && now - m.disconnectedAt > (this.game ? this.balance.match.reconnectGrace : 10)) this.remove(m.id);
+      if (!m.bot && !m.connection && now - m.disconnectedAt > (this.game ? this.balance.match.reconnectGrace : 10)) {
+        this.log(entry(' ', m.name, 'Platz freigegeben (nicht zurückgekommen)'));
+        this.remove(m.id);
+      }
     }
 
     const game = this.game;
@@ -415,7 +456,13 @@ export class Room {
         this.endMatch();
         return;
       }
-      if (game.phase !== phase) this.lobbyDirty = true;
+      if (game.phase !== phase) {
+        this.lobbyDirty = true;
+        if (game.phase === 'matchEnd') {
+          const winners = game.matchState().winners.map((id) => this.members.get(id)?.name).filter(Boolean);
+          this.log(entry(' ', 'Match entschieden', `gewonnen: ${winners.join(', ') || 'niemand'}`));
+        }
+      }
       if (game.worldDirty) {
         game.worldDirty = false;
         for (const m of this.members.values()) m.needsWorld = true;

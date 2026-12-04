@@ -7,6 +7,8 @@ import { WebSocketServer } from 'ws';
 import type { Balance } from '../shared/balance.ts';
 import { TICK } from '../shared/protocol.ts';
 import { initPhysics } from './game/physics.ts';
+import { cleanHost, describeClient, describeClose, entry } from './log.ts';
+import type { Log } from './log.ts';
 import { Room } from './room.ts';
 import type { Peer } from './room.ts';
 
@@ -35,11 +37,26 @@ export function lanAddresses(): string[] {
   return found.sort((a, b) => a.rank - b.rank).map((f) => f.address);
 }
 
+const plainAddress = (address = ''): string => address.replace(/^::ffff:/, '');
+
+/** Name of our network adapter with that address, e.g. "WLAN" or "Ethernet". */
+function adapterOf(address: string): string {
+  const found = Object.entries(networkInterfaces()).find(([, list]) => list?.some((i) => i.address === address));
+  return found?.[0] ?? '';
+}
+
 /** All addresses of the server machine count as one device. */
-function peerOf(address = ''): Peer {
-  const plain = address.replace(/^::ffff:/, '');
+function peerOf(request: IncomingMessage): Peer & { description: string } {
+  const plain = plainAddress(request.socket.remoteAddress);
   const local = plain === '::1' || plain.startsWith('127.') || lanAddresses().includes(plain);
-  return { local, device: local ? 'server' : plain };
+  const adapter = local ? '' : adapterOf(plainAddress(request.socket.localAddress));
+  const host = cleanHost(request.headers.host);
+  const description = [
+    local ? 'dieser PC' : plain,
+    describeClient(request.headers['user-agent']),
+    host && `über ${host}${adapter ? ` (${adapter})` : ''}`,
+  ].filter(Boolean).join(' · ');
+  return { local, device: local ? 'server' : plain, description };
 }
 
 function serveStatic(root: string, request: IncomingMessage, response: ServerResponse): void {
@@ -87,14 +104,19 @@ function listen(server: Server, port: number, attempts: number): Promise<number>
 }
 
 export async function startServer(
-  options: { port: number; clientDir: string; balance: Balance; allowDuplicates?: boolean },
+  options: { port: number; clientDir: string; balance: Balance; allowDuplicates?: boolean; log?: Log },
 ): Promise<RunningServer> {
+  const log = options.log ?? (() => {});
   await initPhysics();
   const clientDir = normalize(options.clientDir);
-  const http = createServer((request, response) => serveStatic(clientDir, request, response));
+  const http = createServer((request, response) => {
+    // Only the page itself: shows who found the server, even without joining.
+    if (request.method === 'GET' && /^\/(index\.html)?(\?|$)/.test(request.url ?? '')) log(entry(' ', 'Seite aufgerufen', peerOf(request).description));
+    serveStatic(clientDir, request, response);
+  });
   const port = await listen(http, options.port, options.port === 0 ? 0 : 20);
   const urls = lanAddresses().map((ip) => `http://${ip}:${port}`);
-  const room = new Room(options.balance, urls, !options.allowDuplicates);
+  const room = new Room(options.balance, urls, !options.allowDuplicates, log);
 
   const wss = new WebSocketServer({
     server: http,
@@ -103,25 +125,32 @@ export async function startServer(
     // Only pages served by this server may connect from a browser.
     verifyClient: ({ origin, req }: { origin: string; req: IncomingMessage }) => {
       if (!origin) return true;
+      let same = false;
       try {
-        return new URL(origin).host === req.headers.host;
+        same = new URL(origin).host === req.headers.host;
       } catch {
-        return false;
+        // Not an address at all.
       }
+      if (!same) log(entry('!', 'Abgewiesen', `fremde Webseite wollte verbinden · ${peerOf(req).description}`));
+      return same;
     },
   });
 
   wss.on('connection', (socket, request) => {
-    const peer = peerOf(request.socket.remoteAddress);
+    const peer = peerOf(request);
     request.socket.setNoDelay(true);
     let memberId = 0;
     let budget = 400;
     let alive = true;
+    let timedOut = false;
     const refill = setInterval(() => {
       budget = 400;
     }, 1000);
     const heartbeat = setInterval(() => {
-      if (!alive) return socket.terminate();
+      if (!alive) {
+        timedOut = true;
+        return socket.terminate();
+      }
       alive = false;
       socket.ping();
     }, 4000);
@@ -138,10 +167,10 @@ export async function startServer(
       }
     });
     socket.on('error', () => socket.terminate());
-    socket.on('close', () => {
+    socket.on('close', (code) => {
       clearInterval(refill);
       clearInterval(heartbeat);
-      room.disconnect(socket, memberId);
+      room.disconnect(socket, memberId, describeClose(code, timedOut));
     });
   });
 

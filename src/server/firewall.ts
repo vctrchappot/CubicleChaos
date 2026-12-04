@@ -1,34 +1,48 @@
 import { spawn } from 'node:child_process';
 
 /*
- * Windows blocks incoming connections without a word. While the server runs, a
- * small elevated PowerShell keeps one firewall rule open and removes it as soon
- * as the server process is gone, however it ended (Ctrl+C, closed window, crash).
- * The rule only lets the own subnet reach this program on this port.
+ * Windows blocks incoming connections without a word. On start the server looks
+ * (without admin rights) whether its port is already open. Only if not, a small
+ * elevated PowerShell adds one rule, which then stays, so the question comes once.
+ * The rule only lets the own subnet reach this program on this port. The server
+ * never changes or takes away rules that exist.
  */
 
 const quote = (value: string): string => `'${value.replace(/'/g, "''")}'`;
 
 export const ruleName = (port: number): string => `Cubicle Chaos (Port ${port})`;
 
-/** Opens the port, waits for the server to end, closes the port again. */
-export function watchdogScript(port: number, pid: number, program: string): string {
-  const name = quote(ruleName(port));
-  // Also clears a leftover from a machine that was switched off mid-game.
-  const remove = `Get-NetFirewallRule -DisplayName ${name} -ErrorAction SilentlyContinue | Remove-NetFirewallRule`;
+/**
+ * Prints the name of a rule that already lets others reach `program` on `port`
+ * in every currently active network profile, or nothing. Hand-made rules count too.
+ */
+export function checkScript(port: number, program: string, policy = 'New-Object -ComObject HNetCfg.FwPolicy2'): string {
+  const ours = `($_.ApplicationName -and [Environment]::ExpandEnvironmentVariables($_.ApplicationName) -eq ${quote(program)})`;
+  const conditions = [
+    // Inbound, allowing, for TCP (6) or every protocol (256), not tied to a Windows service.
+    '$_.Enabled -and $_.Direction -eq 1 -and $_.Action -eq 1 -and ($_.Protocol -eq 6 -or $_.Protocol -eq 256) -and -not $_.ServiceName',
+    '($_.Profiles -band $now) -eq $now',
+    "$_.RemoteAddresses -eq '*' -or $_.RemoteAddresses -eq 'LocalSubnet'",
+    // Either this port (for any program or ours), or every port of exactly our program.
+    `((($_.LocalPorts -split ',') -contains '${port}') -and (-not $_.ApplicationName -or ${ours})) -or ((-not $_.LocalPorts -or $_.LocalPorts -eq '*') -and ${ours})`,
+  ];
   return [
-    remove,
-    `New-NetFirewallRule -DisplayName ${name} -Direction Inbound -Action Allow -Protocol TCP -LocalPort ${port} -RemoteAddress LocalSubnet -Profile Any -Program ${quote(program)} | Out-Null`,
-    `Wait-Process -Id ${pid} -ErrorAction SilentlyContinue`,
-    remove,
+    `$fw = ${policy}`,
+    '$now = $fw.CurrentProfileTypes',
+    `$rule = $fw.Rules | Where-Object { ${conditions.map((c) => `(${c})`).join(' -and ')} } | Select-Object -First 1`,
+    'if ($rule) { $rule.Name }',
   ].join('; ');
 }
 
-/** Starts the watchdog in its own window; `elevate` shows the Windows admin prompt. */
-export function launcherScript(watchdog: string, elevate = true): string {
+export function createScript(port: number, program: string): string {
+  return `New-NetFirewallRule -DisplayName ${quote(ruleName(port))} -Direction Inbound -Action Allow -Protocol TCP -LocalPort ${port} -RemoteAddress LocalSubnet -Profile Any -Program ${quote(program)} | Out-Null`;
+}
+
+/** Runs a script in its own window and waits for it; `elevate` shows the Windows admin prompt. */
+export function launcherScript(script: string, elevate = true): string {
   // Start-Process joins its arguments with spaces, hence the double quotes around the script.
   const verb = elevate ? ' -Verb RunAs' : '';
-  return `try { Start-Process powershell.exe${verb} -WindowStyle Hidden -ArgumentList '-NoProfile','-NonInteractive','-Command',${quote(`"${watchdog}"`)} -ErrorAction Stop } catch { exit 1 }`;
+  return `try { Start-Process powershell.exe${verb} -Wait -WindowStyle Hidden -ArgumentList '-NoProfile','-NonInteractive','-Command',${quote(`"${script}"`)} -ErrorAction Stop } catch { exit 1 }`;
 }
 
 /** Runs a PowerShell command and returns its exit code and output. */
@@ -44,28 +58,21 @@ export function powershell(script: string): Promise<{ code: number; out: string 
   });
 }
 
-const exists = async (name: string): Promise<boolean> =>
-  (await powershell(`if (Get-NetFirewallRule -DisplayName ${quote(name)} -ErrorAction SilentlyContinue) { 'yes' }`)).out.includes('yes');
-
-/** Opens the port for as long as this process lives. Returns what to tell the host. */
-export async function openFirewall(port: number): Promise<string[]> {
-  const started = await powershell(launcherScript(watchdogScript(port, process.pid, process.execPath)));
+/** Makes sure others can reach the port, and tells the host what happened. */
+export async function openFirewall(port: number, report: (line: string) => void): Promise<void> {
+  const covering = async (): Promise<string> => (await powershell(checkScript(port, process.execPath))).out.trim();
+  const found = await covering();
+  if (found) {
+    report(`Firewall: Port ${port} ist schon freigegeben (Regel «${found}»).`);
+    return;
+  }
+  report('Firewall: Port ist noch nicht freigegeben. Windows fragt einmalig nach Adminrechten.');
+  const started = await powershell(launcherScript(createScript(port, process.execPath)));
   if (started.code !== 0) {
-    return ['Firewall: nicht freigegeben (Adminabfrage abgelehnt). Freunde kommen vielleicht nicht drauf.'];
+    report('Firewall: nicht freigegeben (Adminabfrage abgelehnt). Freunde kommen vielleicht nicht drauf.');
+    return;
   }
-  const lines: string[] = [];
-  let open = false;
-  for (let attempt = 0; attempt < 5 && !open; attempt++) {
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-    open = await exists(ruleName(port));
-  }
-  lines.push(open
-    ? `Firewall: Port ${port} ist für das eigene Netz offen und wird beim Beenden wieder geschlossen.`
+  report(await covering()
+    ? `Firewall: Port ${port} ist jetzt für das eigene Netz offen und bleibt es (Regel «${ruleName(port)}»).`
     : 'Firewall: Die Freigabe liess sich nicht bestätigen (eventuell zentral gesperrt).');
-  // The rule from the README stays open for good and is not ours to delete.
-  if (await exists('Cubicle Chaos')) {
-    lines.push('Hinweis: Deine alte Dauerfreigabe «Cubicle Chaos» besteht noch. Entfernen (als Admin):');
-    lines.push('Remove-NetFirewallRule -DisplayName "Cubicle Chaos"');
-  }
-  return lines;
 }

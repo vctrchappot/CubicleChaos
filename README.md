@@ -48,19 +48,34 @@ Nach `npm install` läuft alles ohne Internet.
 
 Ist der Port belegt, nimmt der Server den nächsten freien.
 
+### Server-Protokoll
+
+Im Terminal steht, wer wann kommt und geht: Seitenaufrufe, Beitritte (Name, IP-Adresse, Browser und
+System, benutzte Server-Adresse mit Netzwerkkarte), Wiederverbindungen, Trennungen mit Grund und
+Dauer, Abweisungen, Rauswürfe und Sperren, Host-Wechsel sowie Start und Ende von Matches.
+
+```
+  16:42:03    Seite aufgerufen   10.0.0.23 · Edge 142 auf Windows · über 10.0.0.5:3000 (WLAN)
+  16:42:09  + Kaffee-Karin       beigetreten · 10.0.0.23 · Edge 142 auf Windows · über 10.0.0.5:3000 (WLAN) · 2/12 Spieler
+  16:50:11  - Kaffee-Karin       getrennt: Seite geschlossen oder neu geladen · war 8 min verbunden
+```
+
+Erscheint bei jemandem, der nicht draufkommt, nicht einmal «Seite aufgerufen», liegt es am Netz
+oder an der Firewall und nicht am Spiel. Gespeichert wird das Protokoll nirgends.
+
 Der Ordner `dist/` ist nach `npm run build` eigenständig: Er lässt sich auf einen anderen Rechner
 kopieren und dort mit `node server.mjs` starten, ohne `npm install`.
 
 ### Wenn die anderen nicht draufkommen
 
-- **Windows:** Beim Start gibt der Server seinen Port selbst frei und schliesst ihn beim Beenden
-  wieder (auch bei geschlossenem Fenster oder Absturz). Dafür erscheint eine Adminabfrage; wer sie
-  ablehnt, kann trotzdem spielen, aber andere kommen meist nicht drauf. Die Regel heisst
-  «Cubicle Chaos (Port 3000)» und erlaubt nur `node.exe`, nur diesen Port und nur das eigene
-  Subnetz. Wird der Rechner mitten im Spiel ausgeschaltet, bleibt sie bis zum nächsten Start liegen.
-  Abschalten mit `--no-firewall`. An Schul- oder Firmennetzen vorher klären, ob das erlaubt ist.
-- Wer früher von Hand eine Regel «Cubicle Chaos» angelegt hat, entfernt sie in einer PowerShell
-  als Administrator: `Remove-NetFirewallRule -DisplayName "Cubicle Chaos"`.
+- **Windows:** Beim Start prüft der Server, ob sein Port schon freigegeben ist (auch durch eine
+  von Hand angelegte Regel). Wenn ja, passiert nichts weiter. Wenn nicht, legt er **einmalig** die
+  Regel «Cubicle Chaos (Port 3000)» an; dafür erscheint eine Adminabfrage. Wer sie ablehnt, kann
+  trotzdem spielen, aber andere kommen meist nicht drauf. Die Regel erlaubt nur `node.exe`, nur
+  diesen Port und nur das eigene Subnetz. Abschalten mit `--no-firewall`. An Schul- oder
+  Firmennetzen vorher klären, ob das erlaubt ist.
+- Die Freigabe **bleibt bestehen**, auch wenn der Server nicht läuft. Wer sie nicht mehr will,
+  löscht sie von Hand: `wf.msc` → «Eingehende Regeln» → Einträge «Cubicle Chaos».
 - Hat jemand eine frühere Firewall-Abfrage zu Node.js mit «Abbrechen» beantwortet, gibt es eine
   Sperrregel, die Vorrang hat. Sie muss in der Windows-Firewall von Hand gelöscht werden.
 - Auf Firmenrechnern kann die Firewall eingehende Verbindungen zentral sperren. Dann braucht es

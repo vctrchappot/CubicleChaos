@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULT_BALANCE, mergeBalance } from '../shared/balance.ts';
 import type { Balance } from '../shared/balance.ts';
 import { openFirewall } from './firewall.ts';
+import { consoleLog } from './log.ts';
 import { startServer } from './server.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -57,6 +58,7 @@ const server = await startServer({
   balance: loadBalance(),
   // For trying things out alone with several windows.
   allowDuplicates: process.argv.includes('--allow-duplicates'),
+  log: consoleLog,
 });
 
 const local = `http://localhost:${server.port}`;
@@ -72,12 +74,13 @@ const lines = [
   '  Kommen die anderen nicht drauf? Siehe «Wenn die anderen nicht draufkommen» im README.',
   '  Beenden mit Ctrl+C.',
   '',
+  '  Wer kommt und geht, steht ab hier im Protokoll:',
+  '',
 ];
 console.log(lines.join('\n'));
 // Only for a person at a terminal: scripts and tests must not trigger admin prompts.
 if (process.platform === 'win32' && process.stdout.isTTY && !process.argv.includes('--no-firewall')) {
-  console.log('  Windows fragt gleich nach Adminrechten, um den Port freizugeben.\n');
-  void openFirewall(server.port).then((report) => console.log(report.map((line) => `  ${line}`).join('\n')));
+  void openFirewall(server.port, (line) => console.log(`  ${line}`));
 }
 if (!process.argv.includes('--no-open')) openBrowser(local);
 
