@@ -155,6 +155,19 @@ Mondschwerkraft, Bananenregen oder frisch gebohnerten Boden.
 
 Bots (drei Stärken) füllen leere Plätze oder dienen zum Üben allein.
 
+### Moderation durch den Host
+
+Der Host hat in der Lobby und während des Matches im Menü (`Esc`) diese Knöpfe pro Person:
+
+- **Killen** (nur im laufenden Match): schaltet die Person sofort aus. Niemand erhält oder verliert
+  Punkte. Im Free for All steigt sie nach kurzer Zeit wieder ein, im Last Man Standing ist die Runde
+  für sie vorbei.
+- **Kicken:** entfernt die Person (auch Bots). Sie darf wieder beitreten.
+- **Bannen:** sperrt ihr Gerät, bis der Server beendet wird. **Entsperren** hebt das auf.
+
+Den Server-Rechner und das eigene Gerät kann man nicht bannen. Die Sperre hängt an der IP-Adresse;
+wer eine neue bekommt (anderes WLAN, Hotspot), kommt wieder rein.
+
 ### Lobby und Verbindung
 
 Jedes Gerät kann nur **einmal** mitspielen, erkannt an seiner IP-Adresse. Ein zweiter Browser oder

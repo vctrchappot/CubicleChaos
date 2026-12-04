@@ -32,7 +32,7 @@ const KO_VERBS: Record<string, string> = {
   bounds: 'hat rausbefördert:',
 };
 const SELF_VERBS: Record<string, string> = {
-  fall: 'ist abgestürzt', bounds: 'hat sich aus dem Staub gemacht', impact: 'hat sich selbst erledigt', explosion: 'hat sich gesprengt', drain: 'hat den Feueralarm verschlafen',
+  fall: 'ist abgestürzt', bounds: 'hat sich aus dem Staub gemacht', impact: 'hat sich selbst erledigt', explosion: 'hat sich gesprengt', drain: 'hat den Feueralarm verschlafen', host: 'wurde vom Host erledigt',
 };
 const HIT_WORDS: Record<string, [string, string]> = {
   boxer: ['POW!', '#ff6b6f'], prop: ['KLONK!', '#ffd53d'], shove: ['KLATSCH!', '#ffffff'], bowling: ['STRIKE!', '#7cf2e0'],
@@ -249,6 +249,7 @@ export class Session {
           const by = this.ui.player(e.killer)?.name;
           this.ui.banner(e.ringout ? 'Abflug!' : 'Feierabend!', 1.8);
           if (by) this.ui.toast(`Erwischt von ${by}`);
+          else if (e.source === 'host') this.ui.toast('Der Host hat dich erledigt');
           this.audio.play('koed');
         } else if (mine(e.killer)) {
           this.ui.toast(`${e.ringout ? 'RING-OUT!' : 'K.O.!'} ${this.ui.player(e.victim)?.name ?? ''}`);

@@ -5,7 +5,7 @@ import type { V3 } from './math.ts';
 import type { MoveState } from './movement.ts';
 import type { EffectId } from './powerups.ts';
 
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 export const TICK_RATE = 60;
 export const TICK = 1 / TICK_RATE;
 /** Snapshots are sent every n-th simulation tick. */
@@ -50,7 +50,11 @@ export type ClientMessage =
   | { t: 'settings'; settings: Partial<MatchSettings> }
   | { t: 'start' }
   | { t: 'abort' }
+  /** Host only: remove, knock out, lock out or let back in. */
   | { t: 'kick'; id: number }
+  | { t: 'kill'; id: number }
+  | { t: 'ban'; id: number }
+  | { t: 'unban'; ban: number }
   | { t: 'ping'; ts: number; rtt?: number };
 
 export interface LobbyPlayer {
@@ -66,6 +70,8 @@ export interface LobbyPlayer {
   deaths: number;
   wins: number;
   ping: number;
+  /** Whether the host can lock this player's device out. */
+  bannable: boolean;
 }
 
 export interface GadgetSlotState {
@@ -164,7 +170,7 @@ export interface Snapshot {
   events: GameEvent[];
 }
 
-export type HitSource = GadgetId | 'shove' | 'prop' | 'explosion' | 'bowling' | 'fall' | 'impact' | 'drain' | 'slide' | 'bounds';
+export type HitSource = GadgetId | 'shove' | 'prop' | 'explosion' | 'bowling' | 'fall' | 'impact' | 'drain' | 'slide' | 'bounds' | 'host';
 
 export type GameEvent =
   | { k: 'hit'; target: number; attacker: number; source: HitSource; damage: number; pos: V3; ragdoll: boolean }
@@ -186,7 +192,7 @@ export type GameEvent =
 
 export type ServerMessage =
   | { t: 'welcome'; id: number; token: string; host: boolean; balance: Balance; urls: string[]; time: number }
-  | { t: 'lobby'; players: LobbyPlayer[]; settings: MatchSettings; hostId: number; phase: Phase }
+  | { t: 'lobby'; players: LobbyPlayer[]; settings: MatchSettings; hostId: number; phase: Phase; bans: { id: number; name: string }[] }
   /** Complete world state, sent on join and whenever a round resets. */
   | { t: 'world'; mapId: string; props: { id: number; type: string; s: PropSnap }[]; broken: number[] }
   | Snapshot

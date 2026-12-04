@@ -41,6 +41,13 @@ interface Member {
   lastPingTs: number;
 }
 
+/** A device the host has locked out; lasts until the server stops. */
+interface Ban {
+  id: number;
+  name: string;
+  device: string;
+}
+
 const BACKPRESSURE_LIMIT = 512 * 1024;
 
 const DEFAULT_ROUND_TIME = { ffa: 80, lms: 60 } as const;
@@ -67,6 +74,7 @@ export class Room {
   settings: MatchSettings = { ...DEFAULT_SETTINGS };
   game: Game | null = null;
   private nextId = 1;
+  private bans: Ban[] = [];
   private lobbyDirty = false;
   private lobbyTimer = 0;
   private readonly balance: Balance;
@@ -141,15 +149,45 @@ export class Room {
         break;
       case 'kick': {
         const other = this.members.get(msg.id);
-        if (isHost && other && other.id !== member.id && !other.bot) {
-          other.connection?.send(JSON.stringify({ t: 'error', message: 'Du wurdest vom Host entfernt.', fatal: true } satisfies ServerMessage));
-          other.connection?.close(4001, 'kicked');
-          this.remove(other.id);
-        }
+        if (isHost && other && other.id !== member.id) this.eject(other, 'Du wurdest vom Host entfernt.');
         break;
       }
+      case 'kill':
+        if (isHost && msg.id !== member.id) this.game?.hostKill(msg.id);
+        break;
+      case 'ban': {
+        const other = this.members.get(msg.id);
+        if (isHost && other && this.bannable(other, member)) this.ban(other);
+        break;
+      }
+      case 'unban':
+        if (isHost) {
+          this.bans = this.bans.filter((b) => b.id !== msg.ban);
+          this.broadcastLobby();
+        }
+        break;
     }
     return memberId;
+  }
+
+  /** Neither bots nor the server machine nor the host's own device can be locked out. */
+  private bannable(target: Member, host: Member | undefined): boolean {
+    return !target.bot && !target.local && target.id !== host?.id && target.device !== host?.device;
+  }
+
+  private eject(target: Member, message: string): void {
+    target.connection?.send(JSON.stringify({ t: 'error', message, fatal: true } satisfies ServerMessage));
+    target.connection?.close(4001, 'removed');
+    this.remove(target.id);
+  }
+
+  private ban(target: Member): void {
+    this.bans.push({ id: this.nextId++, name: target.name, device: target.device });
+    // With duplicates allowed a device may hold several seats.
+    for (const m of [...this.members.values()]) {
+      if (!m.bot && m.device === target.device) this.eject(m, 'Du wurdest vom Host gesperrt.');
+    }
+    this.broadcastLobby();
   }
 
   private join(connection: Connection, msg: Extract<ClientMessage, { t: 'hello' }>, peer: Peer): number {
@@ -159,6 +197,7 @@ export class Room {
       return 0;
     };
     if (msg.v !== PROTOCOL_VERSION) return fail('Version passt nicht. Bitte Seite neu laden.');
+    if (!peer.local && this.bans.some((b) => b.device === peer.device)) return fail('Du wurdest vom Host gesperrt.');
 
     const token = typeof msg.token === 'string' ? msg.token.slice(0, 64) : '';
     const humans = () => [...this.members.values()].filter((m) => !m.bot);
@@ -297,12 +336,13 @@ export class Room {
 
   private lobbyPlayers(): LobbyPlayer[] {
     const host = this.hostId();
+    const hostMember = this.members.get(host);
     return [...this.members.values()].map((m) => {
       const stats = this.game?.players.get(m.id)?.stats;
       return {
         id: m.id, name: m.name, color: m.color, bot: !!m.bot, host: m.id === host, connected: !!m.bot || !!m.connection,
         loadout: m.loadout, score: stats?.score ?? 0, kos: stats?.kos ?? 0, deaths: stats?.deaths ?? 0,
-        wins: stats?.wins ?? 0, ping: m.ping,
+        wins: stats?.wins ?? 0, ping: m.ping, bannable: this.bannable(m, hostMember),
       };
     });
   }
@@ -311,6 +351,7 @@ export class Room {
     this.lobbyDirty = false;
     const message = JSON.stringify({
       t: 'lobby', players: this.lobbyPlayers(), settings: this.settings, hostId: this.hostId(), phase: this.phase,
+      bans: this.bans.map(({ id, name }) => ({ id, name })),
     } satisfies ServerMessage);
     for (const m of this.members.values()) m.connection?.send(message);
   }

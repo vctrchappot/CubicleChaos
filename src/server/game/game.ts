@@ -160,6 +160,14 @@ export class Game {
     this.players.delete(id);
   }
 
+  /** The host takes someone out of the running round. */
+  hostKill(id: number): boolean {
+    const p = this.players.get(id);
+    if (!p || this.phase !== 'playing' || !targetable(p)) return false;
+    knockOut(this, p, 0, 'host', false);
+    return true;
+  }
+
   /** Disconnected players leave the field but keep their score. */
   setActive(id: number, active: boolean): void {
     const p = this.players.get(id);

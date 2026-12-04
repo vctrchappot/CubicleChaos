@@ -2,40 +2,10 @@ import assert from 'node:assert/strict';
 import { before, describe, test } from 'node:test';
 import { initPhysics } from '../src/server/game/physics.ts';
 import { Room } from '../src/server/room.ts';
-import type { Connection, Peer } from '../src/server/room.ts';
 import { DEFAULT_BALANCE } from '../src/shared/balance.ts';
-import { PROTOCOL_VERSION } from '../src/shared/protocol.ts';
-import type { ServerMessage } from '../src/shared/protocol.ts';
+import { connect } from './fake.ts';
 
 before(() => initPhysics());
-
-/** A connection that just remembers what the room told it. */
-class Fake implements Connection {
-  readonly messages: ServerMessage[] = [];
-  readonly bufferedAmount = 0;
-  closed = false;
-  id = 0;
-  send(data: string): void {
-    this.messages.push(JSON.parse(data) as ServerMessage);
-  }
-  close(): void {
-    this.closed = true;
-  }
-  find<K extends ServerMessage['t']>(type: K): Extract<ServerMessage, { t: K }> | undefined {
-    return this.messages.find((m) => m.t === type) as Extract<ServerMessage, { t: K }> | undefined;
-  }
-  get token(): string {
-    return this.find('welcome')!.token;
-  }
-}
-
-const device = (name: string): Peer => ({ local: false, device: name });
-
-function connect(room: Room, from: string, name: string, token = ''): Fake {
-  const c = new Fake();
-  c.id = room.receive(c, 0, JSON.stringify({ t: 'hello', v: PROTOCOL_VERSION, name, token, loadout: ['boxer', 'taser'] }), device(from));
-  return c;
-}
 
 describe('one player per device', () => {
   test('a second browser on the same device is turned away', () => {

@@ -33,6 +33,9 @@ const ui = new Ui(
     },
     abort: () => net?.send({ t: 'abort' }),
     kick: (id) => net?.send({ t: 'kick', id }),
+    kill: (id) => net?.send({ t: 'kill', id }),
+    ban: (id) => net?.send({ t: 'ban', id }),
+    unban: (ban) => net?.send({ t: 'unban', ban }),
     loadout(loadout) {
       prefs.loadout = loadout;
       savePrefs(prefs);

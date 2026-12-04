@@ -112,11 +112,11 @@ button.primary:hover:not(:disabled) { background: #000; }
 .share { display: flex; align-items: center; gap: 10px; }
 .url { font-variant-numeric: tabular-nums; user-select: text; }
 
-#player-list { list-style: none; }
-#player-list li { display: flex; align-items: center; gap: 9px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+#player-list, .people, .bans { list-style: none; }
+.people li, .bans li, #player-list li { display: flex; align-items: center; gap: 9px; padding: 6px 0; border-bottom: 1px solid var(--line); }
 #player-list li.offline { opacity: 0.45; }
-#player-list .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-#player-list button { padding: 1px 7px; font-size: 12px; }
+.people .name, .bans .name, #player-list .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.people button, .bans button, #player-list button { padding: 1px 7px; font-size: 12px; }
 .dot { width: 11px; height: 11px; border-radius: 50%; flex: none; display: inline-block; }
 .tag { font-size: 11px; font-weight: 600; color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 0 5px; }
 

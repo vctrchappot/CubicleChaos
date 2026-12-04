@@ -197,8 +197,10 @@ export function wriggle(game: Game, p: Player, pressed: number): void {
 export function knockOut(game: Game, victim: Player, killerId: number, source: HitSource, ringout: boolean): void {
   if (!victim.alive) return;
   const c = game.balance.combat;
+  // Being removed by the host is not part of the game: no points either way.
+  const byHost = source === 'host';
   let killer = killerId !== victim.id ? game.players.get(killerId) : undefined;
-  if (!killer && victim.lastHit && game.time - victim.lastHit.time <= c.killCreditWindow) {
+  if (!killer && !byHost && victim.lastHit && game.time - victim.lastHit.time <= c.killCreditWindow) {
     killer = game.players.get(victim.lastHit.id);
     if (killer) source = victim.lastHit.source;
   }
@@ -211,7 +213,7 @@ export function knockOut(game: Game, victim: Player, killerId: number, source: H
   victim.bodyTimer = 2.6;
   victim.respawnTimer = c.respawnTime;
   victim.immunity = 0;
-  if (game.phase === 'playing') {
+  if (game.phase === 'playing' && !byHost) {
     victim.stats.deaths++;
     if (killer) killer.stats.kos++;
     game.mode.onKnockOut(game, victim, killer ?? null, ringout);

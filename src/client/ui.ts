@@ -34,6 +34,9 @@ export interface UiActions {
   start(): void;
   abort(): void;
   kick(id: number): void;
+  kill(id: number): void;
+  ban(id: number): void;
+  unban(ban: number): void;
   loadout(loadout: Loadout): void;
   resume(): void;
   leave(): void;
@@ -48,6 +51,7 @@ export class Ui {
   private bannerTimer = 0;
   private vignette = 0;
   private scoreKey = '';
+  private peopleKey = '';
   /** Position of the slot machine while a mystery box is rolling. */
   private reel = 0;
   private reelTimer = 0;
@@ -185,24 +189,7 @@ export class Ui {
     this.lobby = msg;
     const host = msg.hostId === this.myId;
     setText($('player-count'), `${msg.players.length}/12`);
-    const list = $('player-list');
-    list.replaceChildren(
-      ...msg.players.map((p) => {
-        const item = el('li', p.connected ? '' : 'offline');
-        const dot = el('i', 'dot');
-        dot.style.background = p.color;
-        item.append(dot, el('span', 'name', p.name));
-        if (p.host) item.append(el('span', 'tag', 'Host'));
-        if (p.id === this.myId) item.append(el('span', 'tag', 'Du'));
-        else if (host && !p.bot) {
-          const kick = el('button', '', '✕');
-          kick.title = `${p.name} entfernen`;
-          kick.onclick = () => this.actions.kick(p.id);
-          item.append(kick);
-        }
-        return item;
-      }),
-    );
+    this.renderPeople(msg, host);
 
     const s = msg.settings;
     for (const control of document.querySelectorAll<HTMLElement>('.segmented')) {
@@ -221,6 +208,49 @@ export class Ui {
     setText($('mode-help'), MODE_HELP[s.mode]);
     $('start').hidden = !host;
     $('host-hint').hidden = host;
+  }
+
+  /** Player lists in the lobby and, for the host, in the pause menu. */
+  private renderPeople(msg: LobbyMessage, host: boolean): void {
+    $('moderation').hidden = !host;
+    // Messages arrive every second during a match; rebuilding would swallow clicks.
+    const key = JSON.stringify([host, msg.phase, msg.bans, msg.players.map((p) => [p.id, p.name, p.color, p.connected, p.host, p.bannable])]);
+    if (key === this.peopleKey) return;
+    this.peopleKey = key;
+
+    const action = (label: string, title: string, run: () => void, enabled = true) => {
+      const button = el('button', '', label);
+      button.type = 'button';
+      button.title = title;
+      button.disabled = !enabled;
+      button.onclick = run;
+      return button;
+    };
+    const row = (p: LobbyPlayer, canKill: boolean) => {
+      const item = el('li', p.connected ? '' : 'offline');
+      const dot = el('i', 'dot');
+      dot.style.background = p.color;
+      item.append(dot, el('span', 'name', p.name));
+      if (p.host) item.append(el('span', 'tag', 'Host'));
+      if (p.id === this.myId) item.append(el('span', 'tag', 'Du'));
+      else if (host) {
+        if (canKill) item.append(action('Killen', `${p.name} sofort ausschalten`, () => this.actions.kill(p.id), msg.phase === 'playing' && p.connected));
+        item.append(action('Kicken', `${p.name} entfernen, darf wiederkommen`, () => this.actions.kick(p.id)));
+        if (p.bannable) item.append(action('Bannen', `${p.name} aussperren`, () => this.actions.ban(p.id)));
+      }
+      return item;
+    };
+    const banned = () =>
+      (host ? msg.bans : []).map((b) => {
+        const item = el('li');
+        item.append(el('span', 'name', b.name), el('span', 'tag', 'gebannt'), action('Entsperren', `${b.name} wieder zulassen`, () => this.actions.unban(b.id)));
+        return item;
+      });
+
+    $('player-list').replaceChildren(...msg.players.map((p) => row(p, false)));
+    $('ban-list').replaceChildren(...banned());
+    $('mod-list').replaceChildren(...(host ? msg.players.filter((p) => p.id !== this.myId).map((p) => row(p, true)) : []));
+    $('mod-bans').replaceChildren(...banned());
   }
 
   player(id: number): LobbyPlayer | undefined {
