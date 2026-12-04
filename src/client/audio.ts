@@ -1,6 +1,11 @@
 import type { V3 } from '../shared/math.ts';
+import { SAMPLES } from './sounds.ts';
+import type { Sample, Track } from './sounds.ts';
 
-/* All sound effects are synthesised, so the game ships without any audio files. */
+/*
+ * Cartoon effects are synthesised; recorded impacts, steps, clicks, jingles and
+ * the music come from audio/. Whatever fails to load stays synthesised (or silent).
+ */
 
 type Wave = OscillatorType;
 
@@ -12,6 +17,14 @@ export class Audio {
   private readonly loops = new Map<number, { gain: GainNode; pan: StereoPannerNode; source: AudioBufferSourceNode; seen: boolean }>();
   private listener: V3 = { x: 0, y: 0, z: 0 };
   private yaw = 0;
+  private readonly buffers = new Map<string, AudioBuffer[]>();
+  /** What the footsteps sound like on the current arena. */
+  floor: 'carpet' | 'wood' | 'concrete' | 'grass' = 'carpet';
+  private musicVolume = 0.5;
+  private wanted: Track | null = null;
+  private musicLevel = 1;
+  private playing: { track: Track; gain: GainNode; source: AudioBufferSourceNode; started: boolean } | null = null;
+  private readonly tracks = new Map<Track, Promise<AudioBuffer | null>>();
 
   /** Must be called from a user gesture. */
   unlock(): void {
@@ -24,8 +37,77 @@ export class Audio {
       this.noise = this.ctx.createBuffer(1, this.ctx.sampleRate, this.ctx.sampleRate);
       const data = this.noise.getChannelData(0);
       for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+      for (const [name, sample] of Object.entries(SAMPLES)) {
+        for (let i = 0; i < sample.n; i++) {
+          void this.load(`audio/sfx/${name}-${i}.ogg`).then((buffer) => {
+            if (buffer) this.buffers.set(name, [...(this.buffers.get(name) ?? []), buffer]);
+          });
+        }
+      }
+      this.updateMusic();
     }
     if (this.ctx.state === 'suspended') void this.ctx.resume();
+  }
+
+  private async load(url: string): Promise<AudioBuffer | null> {
+    try {
+      const response = await fetch(url);
+      if (!response.ok) return null;
+      return await this.ctx!.decodeAudioData(await response.arrayBuffer());
+    } catch {
+      // A browser without Ogg support keeps the synthesised sounds.
+      return null;
+    }
+  }
+
+  setMusicVolume(v: number): void {
+    this.musicVolume = v;
+    this.updateMusic();
+  }
+
+  /** Which track should run, and how loud compared to the lobby. Cheap to call every frame. */
+  music(track: Track | null, level = 1): void {
+    if (track === this.wanted && level === this.musicLevel) return;
+    this.wanted = track;
+    this.musicLevel = level;
+    this.updateMusic();
+  }
+
+  private updateMusic(): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const track = this.musicVolume > 0 ? this.wanted : null;
+    const volume = this.musicVolume * 0.5 * this.musicLevel;
+    const old = this.playing;
+    if (old && old.track === track) {
+      if (old.started) old.gain.gain.setTargetAtTime(volume, ctx.currentTime, 0.4);
+      return;
+    }
+    if (old?.started) {
+      old.gain.gain.setTargetAtTime(0, ctx.currentTime, 0.25);
+      old.source.stop(ctx.currentTime + 1.2);
+    }
+    this.playing = null;
+    if (!track) return;
+
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+    gain.connect(this.master);
+    const source = ctx.createBufferSource();
+    source.loop = true;
+    source.connect(gain);
+    const next = { track, gain, source, started: false };
+    this.playing = next;
+    let buffer = this.tracks.get(track);
+    if (!buffer) this.tracks.set(track, (buffer = this.load(`audio/music/${track}.ogg`)));
+    void buffer.then((decoded) => {
+      // Something else may be wanted by now.
+      if (this.playing !== next || !decoded) return;
+      source.buffer = decoded;
+      source.start();
+      next.started = true;
+      gain.gain.setTargetAtTime(this.musicVolume * 0.5 * this.musicLevel, ctx.currentTime, 0.6);
+    });
   }
 
   setVolume(v: number): void {
@@ -98,6 +180,13 @@ export class Audio {
     if (!o) return;
     const p = Math.min(1.6, Math.max(0.4, power));
     const jitter = 0.92 + Math.random() * 0.16;
+    const key = name === 'step' ? `step-${this.floor}` : name;
+    const sample = SAMPLES[key];
+    const recorded = this.buffers.get(key);
+    if (sample && recorded) {
+      this.sample(o, recorded, sample, Math.min(1.3, p), jitter);
+      if (!sample.layer) return;
+    }
     switch (name) {
       case 'boxer': this.tone(o, 'square', 190, 60, 0.18, 0.25); this.tone(o, 'sine', 300, 900, 0.22, 0.18, 0.03); break;
       case 'punch': this.tone(o, 'sine', 150 * jitter, 40, 0.22, 0.8 * p); this.hiss(o, 'lowpass', 1800, 200, 0.14, 0.5 * p); this.tone(o, 'triangle', 500, 180, 0.3, 0.2, 0.05); break;
@@ -151,7 +240,20 @@ export class Audio {
       case 'go': this.tone(o, 'sine', 1200, 1200, 0.35, 0.35); break;
       case 'roundend': for (const [i, f] of [392, 523, 659, 784].entries()) this.tone(o, 'triangle', f, f, 0.3, 0.25, i * 0.11); break;
       case 'alarm': for (let i = 0; i < 4; i++) { this.tone(o, 'square', 880, 880, 0.18, 0.18, i * 0.4); this.tone(o, 'square', 660, 660, 0.18, 0.18, i * 0.4 + 0.2); } break;
+      case 'clang': this.tone(o, 'triangle', 220, 180, 0.8, 0.5); this.hiss(o, 'lowpass', 1400, 80, 0.5, 0.6); break;
+      case 'champion': for (const [i, f] of [523, 523, 659, 784, 1047].entries()) this.tone(o, 'square', f, f, 0.22, 0.16, i * 0.14); break;
     }
+  }
+
+  private sample(out: AudioNode, buffers: AudioBuffer[], sample: Sample, power: number, jitter: number): void {
+    const ctx = this.ctx!;
+    const source = ctx.createBufferSource();
+    source.buffer = buffers[Math.floor(Math.random() * buffers.length)]!;
+    if (!sample.tuned) source.playbackRate.value = jitter;
+    const gain = ctx.createGain();
+    gain.gain.value = sample.gain * power;
+    source.connect(gain).connect(out);
+    source.start();
   }
 
   /** The announcer. Only voices that run on this device, so no names leave it. */

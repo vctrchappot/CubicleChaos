@@ -54,6 +54,9 @@ const STREAKS: Record<StreakKind, (name: string, victim: string) => [string, str
 };
 
 /** Everything that happens once connected: rendering, prediction and feedback. */
+/** The ground underfoot, per arena. */
+const FLOORS: Record<string, 'carpet' | 'wood' | 'concrete' | 'grass'> = { office: 'carpet', school: 'wood', station: 'concrete', construction: 'grass' };
+
 export class Session {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
@@ -90,6 +93,7 @@ export class Session {
   private fovKick = 0;
   private thirdPerson = 0;
   private spectate = 0;
+  private lastPhase = '';
   /** Seconds the camera has stayed on someone who is already out. */
   private watchedOut = 0;
   /** Seconds the local player has been outside the arena. */
@@ -163,6 +167,7 @@ export class Session {
   }
 
   reset(): void {
+    this.audio.music('lobby');
     this.inGame = false;
     this.clearEntities();
   }
@@ -201,6 +206,7 @@ export class Session {
         break;
       }
       case 'world': {
+        this.audio.floor = FLOORS[msg.mapId] ?? 'carpet';
         if (this.replica.map.id !== msg.mapId) {
           // A new level starts with the lights on.
           this.setDark(false);
@@ -242,6 +248,7 @@ export class Session {
     this.inGame = false;
     this.input.enabled = false;
     this.input.unlock();
+    this.audio.music('lobby');
     this.ui.screen('lobby');
   }
 
@@ -268,7 +275,7 @@ export class Session {
         if (e.source === 'hammer') this.audio.play('squeak', e.pos);
         else if (e.source === 'boxer' || e.source === 'prop' || e.source === 'bowling' || e.source === 'explosion') this.audio.play('punch', e.pos, e.damage / 22);
         else if (e.source === 'shove' || e.source === 'slide') this.audio.play('bonk', e.pos, 0.6);
-        else if (e.source === 'crane') this.audio.play('boom', e.pos);
+        else if (e.source === 'crane') this.audio.play('clang', e.pos);
         if (mine(e.target)) {
           this.ui.hurt(e.damage);
           this.effects.shake(0.15 + e.damage / 80);
@@ -625,6 +632,12 @@ export class Session {
       // The vote takes the place of the scoreboard.
       this.ui.scoreboard(!snap.match.vote && (this.input.scoreboard || snap.match.phase === 'roundEnd' || snap.match.phase === 'matchEnd'), snap.match);
       if (snap.match.phase === 'matchEnd' && this.input.locked) this.input.unlock();
+      const { phase, mode, round } = snap.match;
+      if (phase === 'matchEnd' && this.lastPhase !== phase) this.audio.play('champion');
+      this.lastPhase = phase;
+      const track = mode === 'ball' ? 'ball' : round % 2 ? 'round1' : 'round2';
+      // Quieter than in the lobby, and out of the way of the jingles.
+      this.audio.music(track, phase === 'roundEnd' || phase === 'matchEnd' ? 0.3 : 0.6);
     }
     this.audio.endFrame();
   }

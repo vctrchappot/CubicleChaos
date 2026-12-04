@@ -1,6 +1,6 @@
 // Builds the self-contained dist/ folder: `node dist/server.mjs` needs nothing else.
 import { spawn } from 'node:child_process';
-import { copyFile, mkdir, readdir, rm } from 'node:fs/promises';
+import { copyFile, cp, mkdir, readdir, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as esbuild from 'esbuild';
@@ -40,6 +40,9 @@ async function assets() {
   for (const file of ['index.html', 'style.css']) await copyFile(join(root, 'src/client', file), join(dist, 'client', file));
   await copyFile(join(root, 'assets/icon.svg'), join(dist, 'client/icon.svg'));
   await copyFile(join(root, 'assets/models.bin'), join(dist, 'client/models.bin'));
+  await cp(join(root, 'assets/audio'), join(dist, 'client/audio'), { recursive: true });
+  // Attribution has to travel with the game: the join screen and the menu link to it.
+  await copyFile(join(root, 'CREDITS.md'), join(dist, 'client/credits.txt'));
   // Makes dist/ portable on its own; config/balance.json still wins when present.
   await copyFile(join(root, 'config/balance.json'), join(dist, 'balance.json'));
   const fonts = {

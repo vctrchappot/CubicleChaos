@@ -2,7 +2,7 @@
 // flat-shaded, vertex-coloured triangles, already scaled and oriented for the game.
 // The game itself only needs that file; run this again after changing the list.
 //
-//   node tools/import-assets.mjs <Office Pack dir> <Ultimate Guns Pack dir> <Kenney Furniture Kit dir> <Kenney Mini Characters dir> <Kenney City Kit Commercial dir> <Kenney City Kit Suburban dir>
+//   node tools/import-assets.mjs <Office Pack> <Kenney Blaster Kit> <Kenney Furniture Kit> <Kenney Mini Characters> <Kenney City Kit Commercial> <Kenney City Kit Suburban> <Construction Pack> <Kenney Space Station Kit>
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -98,20 +98,48 @@ const CITY = [
 const TREES = [city('tree-large', 'tree-large'), city('tree-small', 'tree-small')];
 
 /*
- * The gun meshes only serve as bodies for slapstick gadgets: they are repainted in
- * toy colours and get their own attachments in render/models.ts.
+ * Kenney "Blaster Kit" (CC0): chunky toy blasters as bodies of slapstick gadgets,
+ * with their own attachments in render/models.ts. `at` puts the origin near the
+ * grip: that share of the height and of the length lies below and in front of it.
  */
-const toy = (main, dark, accent) => ({
-  Main: main, MainDark: dark, MainLight: accent, Metal: main, DarkMetal: dark, LightMetal: accent,
-  Wood: accent, DarkWood: dark, Black: '#22252c', Black2: '#22252c', Grey: accent, Green: main, Glass: '#7fd0f5',
-});
+const blaster = (name, letter, length) => ({ name, file: `Models/OBJ format/blaster-${letter}.obj`, length, yaw: 0, space: 'srgb', at: [0.45, 0.78] });
 const GUNS = [
-  { name: 'gun-boxer', file: 'Shotgun Short Stock/Shotgun_ShortStock.fbx', length: 0.5, thick: 3.2, recolor: toy('#3d6fd0', '#29467f', '#ffc53d') },
-  { name: 'gun-taser', file: 'Pistol/Pistol_1.fbx', length: 0.36, thick: 1.6, recolor: toy('#f5d90a', '#b79f00', '#22252c') },
-  { name: 'gun-blower', file: 'Submachine Gun/SubmachineGun_2.fbx', length: 0.52, thick: 2.4, recolor: toy('#30a46c', '#1d6b46', '#c9ccd4') },
-  { name: 'gun-plunger', file: 'Shotgun Sawed Off/Shotgun_SawedOff.fbx', length: 0.46, thick: 2.2, recolor: toy('#0090ff', '#00609f', '#ffffff') },
-  { name: 'gun-gravity', file: 'Bullpup/Bullpup_1.fbx', length: 0.54, thick: 3, recolor: toy('#12a594', '#0b6d63', '#d6b3f2') },
-].map((g) => ({ ...g, yaw: 90, anchor: 'origin' }));
+  blaster('gun-boxer', 'h', 0.44),
+  blaster('gun-taser', 'k', 0.34),
+  blaster('gun-blower', 'r', 0.5),
+  blaster('gun-plunger', 'd', 0.5),
+  blaster('gun-gravity', 'l', 0.44),
+];
+
+/* "Low Poly Construction Pack" by Anker's Assets (CC0), FBX only: the site. */
+const site = (name, file, size, extra = {}) => ({ name, file: `Low Poly Construction/${file}.fbx`, size, yaw: 0, ...extra });
+const CONSTRUCTION = [
+  site('cone', 'Cone A', high(0.7)),
+  site('barrier', 'Barrier A', high(0.95)),
+  site('barrel', 'Barrel A', high(0.95)),
+  site('mixer', 'Cement Mixer', high(1.3)),
+  site('wheelbarrow', 'Wheelbarrow', high(0.7)),
+  site('pallet', 'Pallet', high(0.16)),
+  site('cementbags', 'Cement Bag B', high(0.3)),
+  site('toiletcabin', 'Toilet A', high(2.3)),
+  site('toolbox', 'Toolbox', high(0.3)),
+  site('helmet', 'Helmet', high(0.2)),
+  site('spool', 'Spool A', high(0.9)),
+  site('worklight', 'Work Light A', high(1.5)),
+  site('skip', 'Skip', high(1.2)),
+];
+
+/* Kenney "Space Station Kit" (CC0): consoles and cargo for the orbit branch. */
+const orbit = (name, file, size) => ({ name, file: `Models/OBJ format/${file}.obj`, size, yaw: 180, space: 'srgb' });
+const STATION = [
+  orbit('console', 'computer-wide', [1.4, null, null]),
+  orbit('terminal', 'computer', [null, 1.1, null]),
+  orbit('serverbank', 'computer-system', [null, 1.5, null]),
+  orbit('walldisplay', 'display-wall-wide', [2, null, null]),
+  orbit('cargo', 'container', [null, 0.9, null]),
+  orbit('cargotall', 'container-tall', [null, 1.3, null]),
+  orbit('holotable', 'table-display-planet', [1.4, null, null]),
+];
 
 /*
  * Kenney "Mini Characters" (CC0). The keys match FIGURES in src/shared/content.ts.
@@ -389,6 +417,7 @@ function encode(entry, { positions, colors }) {
   if (entry.thick) scale[0] *= entry.thick;
   const size = extent.map((v, a) => v * scale[a]);
   const start = entry.anchor === 'origin' ? min.map((v, a) => v * scale[a]) : size.map((v) => -v / 2);
+  if (entry.at) [start[1], start[2]] = [-entry.at[0] * size[1], -entry.at[1] * size[2]];
   const quantised = new Uint16Array(positions.length);
   for (let i = 0; i < positions.length; i++) quantised[i] = Math.round(((positions[i] - min[i % 3]) / extent[i % 3]) * 65535);
   const round = (v) => Math.round(v * 10000) / 10000;
@@ -400,9 +429,9 @@ function encode(entry, { positions, colors }) {
   };
 }
 
-const [officeDir, gunsDir, kenneyDir, figureDir, cityDir, suburbDir] = process.argv.slice(2);
-if (!officeDir || !gunsDir || !kenneyDir || !figureDir || !cityDir || !suburbDir) {
-  console.error('usage: node tools/import-assets.mjs <office pack> <guns pack> <furniture kit> <mini characters> <city kit commercial> <city kit suburban>');
+const [officeDir, blasterDir, kenneyDir, figureDir, cityDir, suburbDir, constructionDir, stationDir] = process.argv.slice(2);
+if (!stationDir) {
+  console.error('usage: node tools/import-assets.mjs <office pack> <blaster kit> <furniture kit> <mini characters> <city kit commercial> <city kit suburban> <construction pack> <space station kit>');
   process.exit(1);
 }
 
@@ -417,7 +446,7 @@ function add(entry, triangles) {
   console.log(`${entry.name.padEnd(24)} ${String(meta.count / 3).padStart(6)} triangles  ${meta.size.join(' × ')}`);
 }
 for (const [dir, list] of [
-  [officeDir, OFFICE], [officeDir, OFFICE_DECO], [gunsDir, GUNS], [kenneyDir, KENNEY], [kenneyDir, KENNEY_DECO], [cityDir, CITY], [suburbDir, TREES],
+  [officeDir, OFFICE], [officeDir, OFFICE_DECO], [blasterDir, GUNS], [kenneyDir, KENNEY], [kenneyDir, KENNEY_DECO], [cityDir, CITY], [suburbDir, TREES], [constructionDir, CONSTRUCTION], [stationDir, STATION],
 ]) {
   for (const entry of list) add(entry, load(dir, entry));
 }

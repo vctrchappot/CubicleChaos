@@ -120,6 +120,7 @@ function build(): GameMap {
   m.stand('radio', -17, 0.8, -8.9, 0.4);
   m.prop('plant', -21.4, 0, -5.6);
   m.furniture('cabinet', 'metal', -13.2, -12.4, 0, 1.4, -13.9, -13.3);
+  m.furniture('terminal', 'metal', -14.6, -13.9, 0, 1.1, -13.9, -13.2, Math.PI);
 
   // Lab (north east): desks and server racks.
   for (const x of [14.4, 17.6]) {
@@ -128,15 +129,17 @@ function build(): GameMap {
     m.prop('chair', x, 0, -12);
     m.stand('pens', x + 0.6, 0.8, -13.1);
   }
-  for (const z of [-11.4, -8.6]) m.box('rack', 20.6, 21.7, 0, 2.4, z - 0.9, z + 0.9);
+  for (const z of [-11.4, -8.6]) m.furniture('serverbank', 'rack', 20.6, 21.7, 0, 2.4, z - 0.9, z + 0.9, Math.PI / 2);
+  m.furniture('holotable', 'metal', 15, 16.3, 0, 1, -8.8, -7.5);
   m.prop('printer', 15, 0, -6);
   m.prop('gascan', 21.4, 0, -6);
   m.stand('succulent', 18.2, 0.8, -13.1);
 
   // Cargo bay (south west): crates and fuel.
-  m.box('wood', -21.9, -20.3, 0, 1.2, 12, 13.9);
-  m.box('wood', -17.4, -16, 0, 1, 10.8, 12.2);
-  m.box('wood', -20.9, -19.9, 0, 0.8, 6, 7);
+  m.furniture('cargo', 'wood', -21.9, -20.3, 0, 1.2, 12, 13.9);
+  m.furniture('cargo', 'wood', -17.4, -16, 0, 1, 10.8, 12.2);
+  m.furniture('cargo', 'wood', -20.9, -19.9, 0, 0.8, 6, 7);
+  m.furniture('cargotall', 'wood', -21.9, -21.2, 0, 1.3, 10, 10.7);
   m.prop('box', -18.8, 0, 13.2, 0.3);
   m.prop('box', -18.8, 0.5, 13.2, -0.2);
   m.prop('box', -17.9, 0, 13.3, 0.7);
@@ -162,6 +165,12 @@ function build(): GameMap {
   m.map.decorations.push({ kind: 'model', model: 'couch', yaw: -Math.PI / 2, x: -18.85, y: 0.55, z: 0, w: 1.1, h: 1.1, d: 4 });
   m.prop('plant', -21.3, 0, -6.5);
   m.prop('plant', -21.3, 0, 6.5);
+
+  // Consoles beside the big window, screens along the hull.
+  for (const z of [-4.6, 4.6]) m.furniture('console', 'metal', -21.9, -21.1, 0, 0.9, z - 0.7, z + 0.7, -Math.PI / 2);
+  for (const [x, z] of [[-18.5, -13.9], [16, -13.9], [-18.5, 13.9], [16, 13.9]] as const) {
+    m.map.decorations.push({ kind: 'model', model: 'walldisplay', x, y: 2.5, z, yaw: z < 0 ? Math.PI : 0, w: 2, h: 1.2, d: 0.18 });
+  }
 
   // Hub clutter, out of the lanes.
   m.prop('chair', -9.5, 0, -12.5, 0.5);

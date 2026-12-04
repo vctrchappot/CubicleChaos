@@ -11,6 +11,7 @@ export interface Prefs {
   sensitivity: number;
   fov: number;
   volume: number;
+  music: number;
   shadows: boolean;
   /** Spoken announcements. */
   voice: boolean;
@@ -19,7 +20,7 @@ export interface Prefs {
 const KEY = 'cubicle-chaos:prefs';
 const TOKEN = 'cubicle-chaos:token';
 
-const defaults: Prefs = { name: '', loadout: ['boxer', 'taser'], sensitivity: 1, fov: 100, volume: 0.6, shadows: true, voice: true };
+const defaults: Prefs = { name: '', loadout: ['boxer', 'taser'], sensitivity: 1, fov: 100, volume: 0.6, music: 0.5, shadows: true, voice: true };
 
 export function loadPrefs(): Prefs {
   try {

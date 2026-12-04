@@ -12,6 +12,8 @@ const input = new Input(canvas);
 const audio = new Audio();
 input.sensitivity = prefs.sensitivity;
 audio.setVolume(prefs.volume);
+audio.setMusicVolume(prefs.music);
+audio.music('lobby');
 
 let net: Net | null = null;
 let session: Session | null = null;
@@ -127,7 +129,7 @@ async function boot(): Promise<void> {
 }
 
 function bindSettings(): void {
-  const slider = (id: 'sensitivity' | 'fov' | 'volume', format: (v: number) => string, apply: (v: number) => void) => {
+  const slider = (id: 'sensitivity' | 'fov' | 'volume' | 'music', format: (v: number) => string, apply: (v: number) => void) => {
     const node = document.getElementById(id) as HTMLInputElement;
     const output = node.parentElement!.querySelector('output')!;
     node.value = String(prefs[id]);
@@ -142,6 +144,26 @@ function bindSettings(): void {
   slider('sensitivity', (v) => v.toFixed(2), (v) => (input.sensitivity = v));
   slider('fov', (v) => `${v}°`, () => {});
   slider('volume', (v) => `${Math.round(v * 100)}%`, (v) => audio.setVolume(v));
+  const percent = (v: number) => (v ? `${Math.round(v * 100)}%` : 'aus');
+  const toggle = document.getElementById('music-toggle') as HTMLButtonElement;
+  const music = (v: number) => {
+    audio.setMusicVolume(v);
+    toggle.textContent = v ? '🎵' : '🔇';
+    toggle.setAttribute('aria-pressed', String(v > 0));
+  };
+  slider('music', percent, music);
+  music(prefs.music);
+  // The lobby has no menu, so one button there switches the music off and on.
+  let before = prefs.music || 0.5;
+  toggle.addEventListener('click', () => {
+    if (prefs.music) before = prefs.music;
+    prefs.music = prefs.music ? 0 : before;
+    const node = document.getElementById('music') as HTMLInputElement;
+    node.value = String(prefs.music);
+    node.parentElement!.querySelector('output')!.textContent = percent(prefs.music);
+    music(prefs.music);
+    savePrefs(prefs);
+  });
   const voice = document.getElementById('voice') as HTMLInputElement;
   voice.checked = prefs.voice;
   voice.addEventListener('change', () => {

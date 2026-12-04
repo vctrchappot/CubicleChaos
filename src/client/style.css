@@ -364,6 +364,10 @@ button.danger { background: var(--red); color: var(--white); }
 #mod-list { gap: 6px; }
 #mod-list li { padding-block: 1px; box-shadow: 0 3px 0 var(--ink); rotate: 0deg; }
 #mod-list .face { width: 28px; height: 28px; border-width: 2px; }
+.credits-link { margin-top: 10px; text-align: center; font-size: 12px; }
+.credits-link a { color: inherit; font-weight: 900; }
+.join-stage > .credits-link { color: var(--white); margin-top: 16px; }
+#music-toggle { padding: 0 7px 2px; font-size: 17px; border-width: 2.5px; box-shadow: 0 3px 0 var(--ink); }
 .slider { display: grid; grid-template-columns: 1fr auto; align-items: center; margin-bottom: 8px; }
 .slider input { grid-column: 1 / -1; accent-color: var(--purple); height: 22px; cursor: pointer; }
 .slider output { font: 400 16px/1 var(--display); font-variant-numeric: tabular-nums; }

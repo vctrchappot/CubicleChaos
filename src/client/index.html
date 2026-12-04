@@ -26,6 +26,7 @@
         <button class="primary big" type="submit">Rein ins Büro!</button>
         <p class="error" id="join-error" hidden></p>
       </form>
+      <p class="credits-link"><a href="/credits.txt" target="_blank" rel="noopener">Credits</a></p>
     </div>
     <div id="parade" aria-hidden="true"></div>
   </section>
@@ -36,6 +37,7 @@
       <header>
         <h1 class="logo small" aria-label="Cubicle Chaos"><span class="word">Cubicle</span><span class="word">Chaos</span></h1>
         <div class="share">
+          <button id="music-toggle" type="button" title="Musik an/aus" aria-label="Musik an/aus">🎵</button>
           <span>📣 Freunde öffnen</span>
           <button id="share-url" class="url" type="button" title="Adresse kopieren"></button>
         </div>
@@ -232,8 +234,10 @@
       <label class="slider">Maus-Empfindlichkeit <output></output><input type="range" id="sensitivity" min="0.2" max="3" step="0.05"></label>
       <label class="slider">Sichtfeld <output></output><input type="range" id="fov" min="80" max="115" step="1"></label>
       <label class="slider">Lautstärke <output></output><input type="range" id="volume" min="0" max="1" step="0.05"></label>
+      <label class="slider">Musik <output></output><input type="range" id="music" min="0" max="1" step="0.05"></label>
       <label class="check"><input type="checkbox" id="shadows"> Schatten (aus = schneller)</label>
       <label class="check"><input type="checkbox" id="voice"> Ansager-Stimme bei Serien</label>
+      <p class="credits-link"><a href="/credits.txt" target="_blank" rel="noopener">📜 Credits: Modelle, Musik, Töne</a></p>
       <div class="menu-actions">
         <button type="button" id="abort" hidden>Match abbrechen</button>
         <button type="button" id="leave" class="danger">Büro verlassen</button>

@@ -326,17 +326,33 @@ npm test            # Gadgets, Umgebung, ganze Bot-Matches, Party, Vorhersage un
 
 ## Assets
 
-Möbel, Büroartikel und die Körper der Gadgets stammen aus zwei Paketen («Office Pack» und
-«Ultimate Guns Pack»), die Schulmöbel aus dem
+Wer was gemacht hat, steht in [CREDITS.md](CREDITS.md); im Spiel führen die Links «Credits» auf der
+Startseite und im Menü dorthin. **Namensnennung ist Pflicht:** Viele Büroartikel aus «The Office
+Pack» (über [Poly Pizza](https://poly.pizza)) stehen unter CC BY 3.0. Wird ein Modell ergänzt, gehört
+es in diese Datei. Alles andere ist CC0.
+
+Die Körper der Gadgets stammen aus Kenneys [Blaster Kit](https://kenney.nl/assets/blaster-kit), die
+Teile der Baustelle aus dem
+[Low Poly Construction Pack](https://ankersassets.itch.io/low-poly-construction-pack) von Anker’s
+Assets, die Konsolen der Raumstation aus Kenneys
+[Space Station Kit](https://kenney.nl/assets/space-station-kit) und die Schulmöbel aus dem
 [Furniture Kit von Kenney](https://kenney.nl/assets/furniture-kit) (CC0, bezogen über OpenGameArt).
 Die Figuren sind
 [Mini Characters von Kenney](https://kenney.nl/assets/mini-characters) (CC0, bezogen über
 OpenGameArt). Die Stadt vor den Fenstern stammt aus Kenneys
 [City Kit Commercial](https://kenney.nl/assets/city-kit-commercial) und
 [City Kit Suburban](https://kenney.nl/assets/city-kit-suburban) (CC0, bezogen über OpenGameArt).
-Arenen, übrige Modelle, Oberflächen, Plakate, Effekte und Töne entstehen im Code.
-Die Waffenmodelle dienen nur als bunt lackierte Spielzeugkörper mit eigenen Aufsätzen; es gibt
-weder Patronen noch Gewalt.
+Arenen, übrige Modelle, Oberflächen, Plakate und Effekte entstehen im Code. Die Blaster dienen nur
+als Spielzeugkörper mit eigenen Aufsätzen; es gibt weder Patronen noch Gewalt.
+
+### Ton und Musik
+
+Boings, Zaps und Quietscher entstehen im Code. Aufpralle, Schritte, Klicks und Fanfaren sind
+Aufnahmen von Kenney, die Musik stammt aus dem
+[Music Loop Bundle](https://tallbeard.itch.io/music-loop-bundle) von Abstraction (alles CC0, in
+`assets/audio/`). Lässt sich eine Datei nicht laden, bleibt es beim erzeugten Ton. Die Musik hat im
+Menü einen eigenen Regler; in der Lobby schaltet der Knopf 🎵 sie aus. Welche Töne wann laufen, steht
+in `src/client/sounds.ts`.
 
 `tools/import-assets.mjs` wandelt die ausgewählten Modelle in `assets/models.bin` um (Dreiecke mit
 Vertexfarben, passend skaliert). Das Spiel braucht nur diese Datei. Neu erzeugen, nachdem die
@@ -344,11 +360,8 @@ Auswahl im Skript geändert wurde:
 
 ```bash
 # entpackte Ordner; bei den Mini Characters der Unterordner "Models/GLB format"
-node tools/import-assets.mjs <Office Pack> <Ultimate Guns Pack> <Furniture Kit> <Mini Characters> <City Kit Commercial> <City Kit Suburban>
+node tools/import-assets.mjs <Office Pack> <Blaster Kit> <Furniture Kit> <Mini Characters> <City Kit Commercial> <City Kit Suburban> <Construction Pack> <Space Station Kit>
+node tools/import-audio.mjs <Impact Sounds> <Interface Sounds> <Music Jingles> <Digital Audio> <Chiptune-Loops>
 ```
-
-**Lizenzen prüfen:** Den Archiven «Office Pack» und «Ultimate Guns Pack» lagen keine Lizenz- oder Quellenangaben bei. Vor einer
-Veröffentlichung oder Weitergabe müssen Herkunft und Bedingungen (allenfalls Namensnennung) geklärt
-werden.
 
 Schriften: [Lilita One](https://fonts.google.com/specimen/Lilita+One) und [Nunito](https://fonts.google.com/specimen/Nunito) (beide SIL Open Font License), lokal mitgeliefert.

@@ -82,13 +82,18 @@ function build(): GameMap {
 
     // Cover on the ground, clear of the crane and the middle lane.
     m.box('sofa', ...xs(-9.6, -6), 0, 1.3, ...zs(-6.6, -6.2));
-    m.box('counter', ...xs(7.6, 9.4), 0, 1, ...zs(-6.4, -5.2));
-    m.box('counter', ...xs(8, 9), 1, 1.6, ...zs(-6.2, -5.4));
+    m.furniture('cementbags', 'counter', ...xs(7.6, 9.4), 0, 1, ...zs(-6.4, -5.2));
+    m.furniture('cementbags', 'counter', ...xs(8, 9), 1, 1.6, ...zs(-6.2, -5.4));
     m.box('trim', ...xs(13.5, 17), 0, 0.5, ...zs(-7.6, -6.6));
     m.box('trim', ...xs(14, 16.6), 0.5, 0.9, ...zs(-7.4, -6.8));
-    // A toilet cabin.
-    m.box('court', ...xs(-21.8, -20.3), 0, 2.4, ...zs(-9.4, -7.9));
-    m.box('trim', ...xs(-21.9, -20.2), 2.4, 2.55, ...zs(-9.5, -7.8));
+    // A toilet cabin, the door towards the site.
+    m.furniture('toiletcabin', 'court', ...xs(-21.8, -20.3), 0, 2.5, ...zs(-9.4, -7.9), s < 0 ? 0 : Math.PI);
+    // A skip behind the stairs, barrels in the corner, a mixer and a cable drum as cover.
+    m.furniture('skip', 'metal', ...xs(-18.9, -16.2), 0, 1.2, ...zs(-14.85, -13.5));
+    m.furniture('barrel', 'metal', ...xs(20.5, 21.3), 0, 0.95, ...zs(-14.8, -14));
+    m.furniture('barrel', 'metal', ...xs(21.2, 21.95), 0, 0.95, ...zs(-14, -13.25));
+    m.furniture('mixer', 'metal', ...xs(-21.8, -20.9), 0, 1.3, ...zs(-5.8, -4.6));
+    m.furniture('spool', 'wood', ...xs(11.4, 12.8), 0, 0.85, ...zs(-4.4, -3));
 
     const px = (x: number) => (s < 0 ? x : -x);
     const pz = (z: number) => (s < 0 ? z : -z);
@@ -107,9 +112,22 @@ function build(): GameMap {
 
     m.stand('radio', px(8.5), 1.6, pz(-5.8), 0.4);
     m.stand('openbox', px(-17), 0, pz(-8), 0.8);
+    // Odds and ends one can walk through.
+    const turn = s < 0 ? 0 : Math.PI;
+    m.stand('wheelbarrow', px(15), 0, pz(-13), turn + 1.2);
+    m.stand('pallet', px(17.5), 0, pz(-12.4), 0.2);
+    m.stand('pallet', px(-8), 0, pz(-5), -0.3);
+    m.stand('worklight', px(-21.3), 0, pz(-2.9), turn - Math.PI / 2);
+    m.stand('barrier', px(-21.7), 0, pz(-12), 0);
+    m.stand('toolbox', px(13.75), 0.5, pz(-7.1), turn + 0.5);
+    m.stand('helmet', px(15), 0.9, pz(-7.1), turn + 0.9);
+    m.stand('helmet', px(-1), UP, pz(-14.1), turn - 0.4);
+    for (const z of [-8.9, 8.9]) m.stand('cone', px(-1.7), 0, z);
     m.map.pads.push({ x: px(-6), y: 0, z: pz(-9), radius: 0.8, speed: 14 });
     m.map.coffee.push({ x: px(-6), y: TOP, z: pz(-12.6) }, { x: px(20.5), y: 0, z: pz(-10) });
   }
+
+  for (const [x, z] of [[-11.6, 5.6], [-3.5, 5.6], [-11.6, 10.5], [-3.5, 10.5]] as const) m.stand('cone', x, 0, z);
 
   m.map.swing = { x: 0, y: 12.2, z: 0, length: 11.2, amplitude: 0.9, period: 5.6, radius: 1 };
   // The load sweeps across here: a warning on the floor.

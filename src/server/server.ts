@@ -16,6 +16,8 @@ const MIME: Record<string, string> = {
   '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.woff2': 'font/woff2',
+  '.ogg': 'audio/ogg',
+  '.txt': 'text/plain; charset=utf-8',
   '.map': 'application/json',
 };
 
@@ -55,7 +57,8 @@ function serveStatic(root: string, request: IncomingMessage, response: ServerRes
   }
   response.writeHead(200, {
     'content-type': MIME[extname(file)] ?? 'application/octet-stream',
-    'cache-control': 'no-cache',
+    // Sounds never change within a version; a dozen players should not fetch the music on every reload.
+    'cache-control': extname(file) === '.ogg' ? 'max-age=86400' : 'no-cache',
     'x-content-type-options': 'nosniff',
   });
   createReadStream(file).pipe(response);
