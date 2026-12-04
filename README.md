@@ -1,5 +1,7 @@
 # Cubicle Chaos
 
+<img src="assets/logo.png" width="520" alt="Cubicle Chaos">
+
 Ein physikbasiertes Slapstick-Multiplayer-Spiel in der Ich-Perspektive für das lokale Netzwerk.
 Zwei bis zwölf Kolleginnen und Kollegen jagen sich durch ein Bürohochhaus, ein Schulhaus, eine
 Raumstation und eine Baustelle: mit
@@ -318,6 +320,9 @@ Kranlast auf. Für die Lobby kommt ein Knopf in `index.html` dazu.
 **Neuer Glückskisten-Effekt:** Eintrag in `src/shared/powerups.ts`, Werte unter `powerups.effects` in
 `balance.json`; was nicht nur Tempo, Sprung, Rückstoss oder Abklingzeit ändert, braucht Logik in
 `server/game/powerups.ts`.
+
+**Logo:** `node tools/make-logo.mjs` zeichnet `assets/logo.svg`, `assets/logo-wide.svg` (Kopfzeile) und
+`assets/icon.svg` (Browser-Tab). `assets/logo.png` ist ein Abbild davon für dieses README.
 
 **Neuer Modus:** `GameMode` in `src/server/game/modes/` implementieren, in `modes/index.ts`
 registrieren, `MODE_IDS`, `MODE_NAMES` und `ROUND_TIME` in `protocol.ts` ergänzen und in der Lobby

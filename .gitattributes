@@ -1,3 +1,4 @@
 *.sh text eol=lf
 *.bin binary
 *.ogg binary
+*.png binary

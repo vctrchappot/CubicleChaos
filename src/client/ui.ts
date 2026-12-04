@@ -42,24 +42,6 @@ const NICKNAMES = [
 
 const FREE_SPOTS = [[3, 5], [83, 4], [89, 42], [4, 44], [11, 74], [80, 72], [27, 3], [66, 86]] as const;
 
-/** Splits the logo into letters, so each can sit crooked and bob on its own. */
-function buildLogos(): void {
-  for (const logo of document.querySelectorAll('.logo')) {
-    let index = 0;
-    for (const word of logo.querySelectorAll('.word')) {
-      const letters = [...word.textContent!].map((letter) => {
-        const node = el('i', '', letter);
-        node.setAttribute('aria-hidden', 'true');
-        node.style.setProperty('--i', String(index));
-        node.style.setProperty('--tilt', `${[-7, 4, -3, 6, -5, 2][index % 6]}deg`);
-        index++;
-        return node;
-      });
-      word.replaceChildren(...letters);
-    }
-  }
-}
-
 const LIMITS = { rounds: [1, 10], winsNeeded: [1, 10], roundTime: [30, 300], bots: [0, 11], partyRounds: [2, 12] } as const;
 
 const MODE_ICONS = { ffa: '🥊', lms: '🧍', teams: '⚔️', mug: '☕', chair: '🪑', deadline: '💣', ball: '⚽', ladder: '🪜', shuffle: '🔀' } as const;
@@ -141,7 +123,6 @@ export class Ui {
   constructor(actions: UiActions, name: string, loadout: Loadout) {
     this.actions = actions;
     this.loadout = loadout;
-    buildLogos();
     $<HTMLInputElement>('name').value = name;
     $('dice').addEventListener('click', () => {
       const input = $<HTMLInputElement>('name');

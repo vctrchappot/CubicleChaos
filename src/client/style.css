@@ -134,23 +134,11 @@ button.danger { background: var(--red); color: var(--white); }
 }
 
 /* ---------- Logo ---------- */
-.logo { display: flex; flex-direction: column; align-items: center; line-height: 0.9; text-transform: uppercase; }
-.logo .word { display: flex; font-size: clamp(54px, 10vw, 104px); }
-.logo .word i {
-  font-style: normal;
-  display: inline-block;
-  color: var(--white);
-  -webkit-text-stroke: 10px var(--ink);
-  paint-order: stroke fill;
-  text-shadow: 0 7px 0 var(--ink);
-  rotate: var(--tilt);
-  animation: bob 2.2s ease-in-out infinite;
-  animation-delay: calc(var(--i) * -0.17s);
-}
-.logo .word + .word i { color: var(--yellow); }
-.logo.small { flex-direction: row; gap: 14px; }
-.logo.small .word { font-size: 40px; }
-.logo.small .word i { -webkit-text-stroke-width: 7px; text-shadow: 0 4px 0 var(--ink); }
+/* Drawn by tools/make-logo.mjs; the files animate themselves. */
+.logo img { display: block; width: auto; height: auto; max-width: 100%; }
+.logo:not(.small) { width: 100%; display: flex; justify-content: center; }
+.logo:not(.small) img { max-width: min(480px, 100%); max-height: 40vh; }
+.logo.small img { height: 58px; object-fit: contain; }
 @keyframes bob { 0%, 100% { translate: 0 0; } 50% { translate: 0 -6px; } }
 
 /* ---------- Join ---------- */
