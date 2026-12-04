@@ -166,6 +166,22 @@ export function itemModel(kind: ItemKind): THREE.Group {
   }
 }
 
+/** The prize of the golden mug mode, with a beam of light so it can be found. */
+export function goldMugModel(): THREE.Group {
+  const gold = new THREE.MeshLambertMaterial({ color: '#ffc21a', emissive: '#7a5200', flatShading: true });
+  const cup = model('mug');
+  cup.material = gold;
+  cup.scale.setScalar(1.8);
+  cup.name = 'cup';
+  const beam = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.16, 0.34, 5, 12, 1, true),
+    new THREE.MeshBasicMaterial({ color: '#ffe27a', transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide }),
+  );
+  beam.position.y = 2.5;
+  beam.name = 'beam';
+  return group(cup, beam);
+}
+
 /** The coffee pickup. */
 export function coffeeModel(): THREE.Group {
   return group(model('mug'), cylinder(0.12, 0.12, 0.02, '#5b3a22', 0, 0.12, -0.065));

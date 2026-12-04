@@ -145,6 +145,7 @@ function build(): GameMap {
   m.map.pads.push({ x: -12, y: 0, z: 12.5, radius: 0.9, speed: 15 });
 
   m.map.coffee.push({ x: -12, y: 0, z: 0 }, { x: 25.5, y: 0, z: 0 }, { x: -20, y: UP, z: -8 }, { x: 8, y: UP, z: -3.4 });
+  m.map.goal = { x: 1, y: 0, z: -1 };
   m.map.mystery.push({ x: -12, y: 0, z: -8 }, { x: -9.5, y: 0, z: 10.5 }, { x: 3, y: 0, z: 0.5 }, { x: 14, y: 0, z: 11.5 }, { x: 7.8, y: 0, z: -10.9 });
 
   for (const [x, y, z] of [

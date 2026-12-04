@@ -11,7 +11,7 @@ import type { SoftObstacle } from '../../shared/movement.ts';
 import { effectMovement } from '../../shared/powerups.ts';
 import { PlayerFlag, SNAPSHOT_EVERY, TICK } from '../../shared/protocol.ts';
 import type {
-  GameEvent, InputCmd, ItemSnap, Loadout, MatchSettings, MatchSnap, Phase, PlayerSnap, PropSnap, SelfState,
+  GameEvent, InputCmd, ItemSnap, Loadout, MatchSettings, MatchSnap, MugSnap, Phase, PlayerSnap, PropSnap, SelfState, Team,
 } from '../../shared/protocol.ts';
 import type { CollisionWorld } from '../../shared/world.ts';
 import { think } from './bots.ts';
@@ -22,6 +22,7 @@ import { dropCarried, updateCarried, updateHands } from './hands.ts';
 import { spawnItem, updateItems, updateReel } from './items.ts';
 import { MODES } from './modes/index.ts';
 import type { GameMode } from './modes/index.ts';
+import type { Mug } from './modes/mug.ts';
 import { Physics } from './physics.ts';
 import { activeEffect, assistAim, effectTuning, updateBoxes, updatePower } from './powerups.ts';
 import { breakGlass, breakGlassAhead, pushPropsWithPlayers, resetProp, updateProps } from './props.ts';
@@ -68,6 +69,12 @@ export class Game {
   suddenDeath = false;
   knockbackBonus = 0;
   winners: number[] = [];
+  /** Team mode: points of this round, of the match, and rounds won. */
+  teamScore: [number, number] = [0, 0];
+  teamTotal: [number, number] = [0, 0];
+  teamWins: [number, number] = [0, 0];
+  /** Golden mug mode only. */
+  mug: Mug | null = null;
   /** Set when the world was reset and clients need the full state again. */
   worldDirty = true;
 
@@ -136,8 +143,19 @@ export class Game {
 
   // ---------------------------------------------------------------- players
 
-  addPlayer(id: number, name: string, loadout: Loadout, bot: BotBrain | null = null): Player {
+  /** The wish if one was made, otherwise the side that needs people. */
+  private pickTeam(wish: Team): Team {
+    if (!this.mode.teams) return -1;
+    if (wish >= 0) return wish;
+    const size = (team: Team) => [...this.players.values()].filter((p) => p.team === team).length;
+    const difference = size(0) - size(1);
+    if (difference !== 0) return difference < 0 ? 0 : 1;
+    return this.random() < 0.5 ? 0 : 1;
+  }
+
+  addPlayer(id: number, name: string, loadout: Loadout, bot: BotBrain | null = null, wish: Team = -1): Player {
     const player: Player = {
+      team: this.pickTeam(wish),
       id, name, bot, active: true, loadout, pendingLoadout: loadout,
       move: createMoveState(0, 1, 0), yaw: 0, pitch: 0, slot: 0, nerves: this.balance.combat.maxNerves,
       alive: false, ragdoll: null, immunity: 0, protection: 0, lastHit: null, lastDamage: -100,
@@ -264,6 +282,8 @@ export class Game {
   start(): void {
     this.round = 0;
     for (const p of this.players.values()) p.stats = { score: 0, roundScore: 0, kos: 0, deaths: 0, wins: 0 };
+    this.teamTotal = [0, 0];
+    this.teamWins = [0, 0];
     this.startRound();
   }
 
@@ -275,6 +295,7 @@ export class Game {
     this.suddenDeath = false;
     this.knockbackBonus = 0;
     this.winners = [];
+    this.teamScore = [0, 0];
     this.items.clear();
     this.coffee.fill(0);
     this.boxes.fill(0);
@@ -286,6 +307,7 @@ export class Game {
     const ids = Object.keys(MAPS);
     if (this.settings.mapId === MAP_ROTATE && this.round > 1) this.loadMap(getMap(ids[(ids.indexOf(this.map.id) + 1) % ids.length]!));
     this.chooseEvent();
+    this.mode.reset?.(this);
     for (const id of this.world.broken) this.physics.setGlass(id, true);
     this.world.broken.clear();
     for (const prop of this.props.values()) resetProp(this, prop);
@@ -483,7 +505,7 @@ export class Game {
     const weight = carried && p.carryMode === 'hands'
       ? Math.max(0.55, 1 - carried.mass * this.balance.movement.carrySpeedPenaltyPerKg)
       : 1;
-    return weight * effectMovement(this.balance, activeEffect(p)).speedMul;
+    return weight * effectMovement(this.balance, activeEffect(p)).speedMul * (this.mode.speedMul?.(this, p) ?? 1);
   }
 
   private projectileSpeed(id: GadgetRuntime['id']): number {
@@ -648,6 +670,7 @@ export class Game {
     this.updateBodyContact();
     this.updateCoffee(dt);
     updateBoxes(this, dt);
+    if (this.phase === 'playing') this.mode.update?.(this, dt);
 
     for (const p of this.players.values()) {
       p.history.push({ time: this.time, x: p.move.x, y: p.move.y, z: p.move.z, h: heightOf(p.move) });
@@ -681,6 +704,7 @@ export class Game {
     return {
       phase: this.phase, mode: this.mode.id, timeLeft: round(timeLeft, 1), round: this.round,
       totalRounds: this.mode.totalRounds(this.settings), suddenDeath: this.suddenDeath, winners: this.winners, event: this.event,
+      ...(this.mode.teams && { teams: { score: this.teamScore, wins: this.teamWins } }),
     };
   }
 
@@ -737,7 +761,7 @@ export class Game {
 
   /** Shared part of a snapshot. Clears the pending events and prop changes. */
   collectSnapshot(): {
-    players: PlayerSnap[]; props: PropSnap[]; items: ItemSnap[]; coffee: number[]; boxes: number[]; match: MatchSnap; events: GameEvent[];
+    players: PlayerSnap[]; props: PropSnap[]; items: ItemSnap[]; coffee: number[]; boxes: number[]; mug: MugSnap | null; match: MatchSnap; events: GameEvent[];
   } {
     const players = [...this.players.values()].filter((p) => p.active && (p.alive || p.ragdoll)).map((p) => this.playerSnap(p));
     const props: PropSnap[] = [];
@@ -755,7 +779,9 @@ export class Game {
     const boxes = this.settings.powerups === 'on' ? this.boxes.flatMap((cd, i) => (cd <= 0 ? [i] : [])) : [];
     const events = this.events;
     this.events = [];
-    return { players, props, items, coffee, boxes, match: this.matchState(), events };
+    const m = this.mug;
+    const mug: MugSnap | null = m ? { carrier: m.carrier, p: [round(m.pos.x), round(m.pos.y), round(m.pos.z)] } : null;
+    return { players, props, items, coffee, boxes, mug, match: this.matchState(), events };
   }
 
   shouldSnapshot(): boolean {

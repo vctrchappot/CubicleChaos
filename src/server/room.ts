@@ -1,10 +1,10 @@
 import { randomBytes } from 'node:crypto';
 import type { Balance } from '../shared/balance.ts';
-import { FIGURE_IDS, PLAYER_COLORS, isFigure } from '../shared/content.ts';
+import { FIGURE_IDS, PLAYER_COLORS, TEAMS, isFigure } from '../shared/content.ts';
 import type { FigureId } from '../shared/content.ts';
 import { MAPS, MAP_RANDOM, MAP_ROTATE } from '../shared/maps/index.ts';
-import { MAX_PLAYERS, PROTOCOL_VERSION } from '../shared/protocol.ts';
-import type { ClientMessage, InputCmd, LobbyPlayer, Loadout, MatchSettings, Phase, ServerMessage } from '../shared/protocol.ts';
+import { MAX_PLAYERS, MODE_IDS, PROTOCOL_VERSION } from '../shared/protocol.ts';
+import type { ClientMessage, InputCmd, LobbyPlayer, Loadout, MatchSettings, Phase, ServerMessage, Team } from '../shared/protocol.ts';
 import { BOT_NAMES, createBot } from './game/bots.ts';
 import type { BotBrain } from './game/bots.ts';
 import { Game, sanitizeLoadout } from './game/game.ts';
@@ -29,6 +29,8 @@ interface Member {
   name: string;
   color: string;
   figure: FigureId;
+  /** Wanted side for team matches, -1 for any. */
+  team: Team;
   token: string;
   loadout: Loadout;
   bot: BotBrain | null;
@@ -52,7 +54,7 @@ interface Ban {
 
 const BACKPRESSURE_LIMIT = 512 * 1024;
 
-const DEFAULT_ROUND_TIME = { ffa: 80, lms: 60 } as const;
+const DEFAULT_ROUND_TIME = { ffa: 80, lms: 60, teams: 90, mug: 90 } as const;
 
 export const DEFAULT_SETTINGS: MatchSettings = {
   mode: 'ffa', mapId: MAP_ROTATE, events: 'on', powerups: 'on', rounds: 3, winsNeeded: 3, roundTime: 80, bots: 0, botSkill: 'normal',
@@ -143,6 +145,12 @@ export class Room {
       case 'figure':
         if (isFigure(msg.figure)) {
           member.figure = msg.figure;
+          this.broadcastLobby();
+        }
+        break;
+      case 'team':
+        if (!this.game && (msg.team === -1 || msg.team === 0 || msg.team === 1)) {
+          member.team = msg.team;
           this.broadcastLobby();
         }
         break;
@@ -255,7 +263,7 @@ export class Room {
       member.connection = connection;
       member.local = peer.local;
       member.device = peer.device;
-      this.game?.addPlayer(member.id, member.name, member.loadout);
+      this.game?.addPlayer(member.id, member.name, member.loadout, null, member.team);
     }
 
     this.send(member, {
@@ -277,7 +285,7 @@ export class Room {
     const pool = free.length ? free : FIGURE_IDS;
     const id = this.nextId++;
     const member: Member = {
-      figure: pool[Math.floor(Math.random() * pool.length)]!,
+      figure: pool[Math.floor(Math.random() * pool.length)]!, team: -1,
       id, name: unique, color: PLAYER_COLORS.find((c) => !used.has(c)) ?? PLAYER_COLORS[id % PLAYER_COLORS.length]!,
       token: randomBytes(16).toString('hex'), loadout, bot, connection: null, local: false, device: '',
       disconnectedAt: 0, joinedAt: this.now() + id * 1e-6, ping: 0, needsWorld: true, lastPingTs: 0,
@@ -304,12 +312,11 @@ export class Room {
 
   updateSettings(patch: Partial<MatchSettings>): void {
     const s = this.settings;
+    const mode = patch.mode && MODE_IDS.includes(patch.mode) ? patch.mode : s.mode;
     // Each mode has its own sensible round length.
-    const roundTime = patch.mode && patch.mode !== s.mode && Object.hasOwn(DEFAULT_ROUND_TIME, patch.mode)
-      ? DEFAULT_ROUND_TIME[patch.mode]
-      : s.roundTime;
+    const roundTime = mode !== s.mode ? DEFAULT_ROUND_TIME[mode] : s.roundTime;
     this.settings = {
-      mode: patch.mode === 'ffa' || patch.mode === 'lms' ? patch.mode : s.mode,
+      mode,
       mapId: patch.mapId && (Object.hasOwn(MAPS, patch.mapId) || patch.mapId === MAP_ROTATE || patch.mapId === MAP_RANDOM) ? patch.mapId : s.mapId,
       events: patch.events === 'on' || patch.events === 'off' ? patch.events : s.events,
       powerups: patch.powerups === 'on' || patch.powerups === 'off' ? patch.powerups : s.powerups,
@@ -327,13 +334,20 @@ export class Room {
     for (const m of this.members.values()) if (!m.bot && !m.connection) this.members.delete(m.id);
     const game = new Game(this.balance, { ...this.settings }, seed);
     this.game = game;
-    for (const m of this.members.values()) game.addPlayer(m.id, m.name, m.loadout);
+    // Wishes are seated first, so that everyone else can even out the sides.
+    const seats = [...this.members.values()].sort((a, b) => Number(a.team < 0) - Number(b.team < 0));
+    for (const m of seats) game.addPlayer(m.id, m.name, m.loadout, null, m.team);
 
     const free = MAX_PLAYERS - this.members.size;
     for (let i = 0; i < Math.min(this.settings.bots, free); i++) {
       const { brain, loadout } = createBot(game, this.settings.botSkill);
       const member = this.createMember(BOT_NAMES[i % BOT_NAMES.length]!, loadout, brain);
       game.addPlayer(member.id, member.name, loadout, brain);
+    }
+    // Everybody wanting the same side would leave nobody to play against.
+    if (game.mode.teams && game.players.size > 1) {
+      const all = [...game.players.values()];
+      if (all.every((p) => p.team === all[0]!.team)) all.at(-1)!.team = all[0]!.team === 0 ? 1 : 0;
     }
     game.start();
     for (const m of this.members.values()) m.needsWorld = true;
@@ -354,8 +368,10 @@ export class Room {
     const hostMember = this.members.get(host);
     return [...this.members.values()].map((m) => {
       const stats = this.game?.players.get(m.id)?.stats;
+      // In team mode the shirt shows the side.
+      const team: Team = this.settings.mode !== 'teams' ? -1 : this.game?.players.get(m.id)?.team ?? m.team;
       return {
-        id: m.id, name: m.name, color: m.color, figure: m.figure, bot: !!m.bot, host: m.id === host, connected: !!m.bot || !!m.connection,
+        id: m.id, name: m.name, color: team < 0 ? m.color : TEAMS[team as 0 | 1].color, figure: m.figure, team, bot: !!m.bot, host: m.id === host, connected: !!m.bot || !!m.connection,
         loadout: m.loadout, score: stats?.score ?? 0, kos: stats?.kos ?? 0, deaths: stats?.deaths ?? 0,
         wins: stats?.wins ?? 0, ping: m.ping, bannable: this.bannable(m, hostMember),
       };

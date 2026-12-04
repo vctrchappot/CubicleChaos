@@ -5,6 +5,15 @@ import type { Player } from '../types.ts';
 /** Rules of a game mode. Everything else (physics, gadgets) is shared. */
 export interface GameMode {
   id: ModeId;
+  /** Two sides without friendly fire. */
+  teams?: boolean;
+  /** A new round begins. */
+  reset?(game: Game): void;
+  /** Called every tick of live play. */
+  update?(game: Game, dt: number): void;
+  /** A player was knocked off their feet or hit hard. */
+  disrupt?(game: Game, player: Player): void;
+  speedMul?(game: Game, player: Player): number;
   /** Whether eliminated players come back during the round. */
   respawns: boolean;
   totalRounds(settings: MatchSettings): number;

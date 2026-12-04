@@ -70,6 +70,9 @@ describe('arenas', () => {
         assert.ok(isSpaceFree(world, s.x, s.y, s.z, 1.78), `spawn ${s.x}/${s.y}/${s.z} free`);
       }
       for (const c of [...map.coffee, ...map.mystery, ...map.waypoints]) assert.ok(insideMap(map, c.x, c.y, c.z), `point ${c.x}/${c.y}/${c.z} inside`);
+      assert.ok(insideMap(map, map.goal.x, map.goal.y, map.goal.z), 'mug home inside');
+      assert.ok(isSpaceFree(world, map.goal.x, map.goal.y, map.goal.z, 1.78), 'mug home free');
+      assert.ok(world.raycast({ x: map.goal.x, y: map.goal.y + 0.5, z: map.goal.z }, { x: 0, y: -1, z: 0 }, 0.6), 'mug home on a floor');
       // A mystery box must be reachable: room to stand and a floor right below.
       assert.ok(map.mystery.length >= 4);
       for (const b of map.mystery) {

@@ -4,7 +4,7 @@ import { rollEffect, tuningOf } from '../../shared/powerups.ts';
 import type { EffectId, EffectTuning } from '../../shared/powerups.ts';
 import { roundPos } from './combat.ts';
 import type { Game } from './game.ts';
-import { hasLineOfSight, playerSegment, playerVelocity, targetable } from './queries.ts';
+import { allied, hasLineOfSight, playerSegment, playerVelocity, targetable } from './queries.ts';
 import type { Player } from './types.ts';
 
 /** The effect that currently works on a player; none while the box is still rolling. */
@@ -65,7 +65,7 @@ export function assistAim(game: Game, p: Player, eye: V3, dir: V3, viewTime: num
   let best: V3 | null = null;
   let bestDot = Math.cos((cfg.aimAngleDeg * Math.PI) / 180);
   for (const other of game.players.values()) {
-    if (other === p || !targetable(other) || other.protection > 0) continue;
+    if (other === p || !targetable(other) || other.protection > 0 || allied(game, p.id, other.id)) continue;
     // Aim at what the player saw, just like the hit detection does.
     const seg = playerSegment(other, viewTime);
     let point = scale(add(seg.a, seg.b), 0.5);

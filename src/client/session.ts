@@ -3,6 +3,7 @@ import { DEFAULT_BALANCE } from '../shared/balance.ts';
 import { EVENTS } from '../shared/events.ts';
 import { insideMap } from '../shared/maps/index.ts';
 import { EFFECTS } from '../shared/powerups.ts';
+import { TEAMS } from '../shared/content.ts';
 import type { GadgetId, PropType } from '../shared/content.ts';
 import { clamp, viewDir } from '../shared/math.ts';
 import type { V3 } from '../shared/math.ts';
@@ -19,7 +20,7 @@ import type { CharacterPose } from './render/character.ts';
 import { bake, disposeTree } from './render/build.ts';
 import { Effects } from './render/effects.ts';
 import { Level } from './render/level.ts';
-import { itemModel, propModel } from './render/models.ts';
+import { goldMugModel, itemModel, propModel } from './render/models.ts';
 import { ViewModel } from './render/viewmodel.ts';
 import { Replica } from './replica.ts';
 import type { Ui } from './ui.ts';
@@ -53,6 +54,7 @@ export class Session {
   private readonly props = new Map<number, THREE.Group>();
   private readonly items = new Map<number, { model: THREE.Group; kind: string; line?: THREE.Line }>();
 
+  private readonly mug = goldMugModel();
   private myId = 0;
   private seq = 0;
   private accumulator = 0;
@@ -102,6 +104,8 @@ export class Session {
 
     this.effects = new Effects(this.scene);
     this.level = new Level(this.scene, this.replica.map);
+    this.mug.visible = false;
+    this.scene.add(this.mug);
 
     window.addEventListener('resize', () => this.resize());
     this.resize();
@@ -143,6 +147,8 @@ export class Session {
     this.props.clear();
     for (const id of [...this.items.keys()]) this.removeItem(id);
     this.lastFlags.clear();
+    this.mug.visible = false;
+    this.ui.mug = null;
   }
 
   // ---------------------------------------------------------------- messages
@@ -318,6 +324,19 @@ export class Session {
         this.audio.play('deflect', e.pos);
         this.effects.burst(e.pos, { count: 8, colors: ['#ffffff'], speed: 4, size: 0.05, life: 0.25 });
         break;
+      case 'mug': {
+        const name = this.ui.player(e.id)?.name ?? '';
+        if (e.state === 'taken') {
+          this.audio.play(mine(e.id) ? 'win' : 'coffee', mine(e.id) ? undefined : e.pos);
+          this.ui.toast(mine(e.id) ? 'Du hast die goldene Tasse!' : `${name} hat die goldene Tasse`);
+        } else if (e.state === 'dropped') {
+          this.audio.play('bonk', e.pos, 0.8);
+          this.ui.toast(mine(e.id) ? 'Tasse verloren!' : 'Die Tasse liegt am Boden!');
+        } else {
+          this.ui.toast('Die Tasse steht wieder in der Mitte');
+        }
+        break;
+      }
       case 'coffee':
         this.audio.play('coffee', e.pos);
         if (mine(e.id)) this.ui.toast('☕ Nerven gestärkt');
@@ -441,6 +460,7 @@ export class Session {
       this.updateItems(snap);
       firstPerson = this.updateCamera(snap, dt);
       this.updateCharacters(snap, dt, firstPerson);
+      this.updateMug(snap, firstPerson);
       this.level.update(this.time, snap.coffee, snap.boxes);
     } else {
       this.orbitCamera();
@@ -666,13 +686,13 @@ export class Session {
       seen.add(s.id);
       let entry = this.characters.get(s.id);
       // Rebuilt when the looks change.
-      const key = `${info.figure} ${info.color} ${info.name}`;
+      const key = `${info.figure} ${info.color} ${info.team} ${info.name}`;
       if (entry && entry.key !== key) {
         entry.model.dispose();
         entry = undefined;
       }
       if (!entry) {
-        entry = { model: new Character(info.color, info.name, info.figure), key };
+        entry = { model: new Character(info.color, info.name, info.figure, info.team < 0 ? undefined : TEAMS[info.team as 0 | 1].tag), key };
         this.scene.add(entry.model.root);
         this.characters.set(s.id, entry);
       }
@@ -701,6 +721,20 @@ export class Session {
         this.characters.delete(id);
       }
     }
+  }
+
+  /** The golden mug stands on the floor or floats above whoever carries it. */
+  private updateMug(snap: Snapshot, firstPerson: boolean): void {
+    const mug = (this.ui.mug = snap.mug);
+    // The own mug would only block the view.
+    this.mug.visible = !!mug && !(mug.carrier === this.myId && firstPerson);
+    if (!mug) return;
+    const holder = mug.carrier ? this.replica.viewPlayer(mug.carrier) : null;
+    if (holder) this.mug.position.set(holder.x, holder.y + 2.65, holder.z);
+    else this.mug.position.set(mug.p[0], mug.p[1] + 0.55 + Math.sin(this.time * 2.5) * 0.08, mug.p[2]);
+    this.mug.getObjectByName('cup')!.rotation.y = this.time * 1.8;
+    const beam = this.mug.getObjectByName('beam')!;
+    beam.position.y = holder ? 2.9 : 2.5;
   }
 
   /** Continuous effects derived from player state: blower wind and taser wind-up. */

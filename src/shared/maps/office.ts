@@ -182,6 +182,7 @@ function build(): GameMap {
   m.map.pads.push({ x: 7.2, y: 0, z: 3.4, radius: 0.8, speed: 14 });
 
   m.map.coffee.push({ x: -9, y: 0.78, z: 10.2 }, { x: 24.6, y: 0, z: 0 }, { x: -6, y: UP, z: -13.8 }, { x: 11, y: 0, z: -2 });
+  m.map.goal = { x: -1, y: 0, z: -5 };
   m.map.mystery.push({ x: 0, y: 0, z: 4 }, { x: -12.2, y: 0, z: -1.2 }, { x: 15, y: 0, z: 2 }, { x: -2.5, y: UP, z: -11 }, { x: 22, y: 0, z: 0 });
 
   for (const [x, y, z] of [

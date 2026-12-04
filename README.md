@@ -159,6 +159,13 @@ Mondschwerkraft, Bananenregen oder frisch gebohnerten Boden.
 - **Last Man Standing:** ein Leben pro Runde. Läuft die Zeit ab, ertönt der Feueralarm: Nerven
   sinken, Rückstoss steigt. Es gewinnt, wer zuerst die eingestellten Rundensiege hat
   (höchstens doppelt so viele Runden, danach zählen die Punkte).
+- **Abteilungskampf:** Rot gegen Blau ohne Eigenbeschuss; Schüsse gehen durch Teammitglieder
+  hindurch. Punkte wie im Free for All, aber pro Team gezählt. In der Lobby wählt jede Person ein
+  Wunschteam oder «Egal»; das Oberteil zeigt die Teamfarbe.
+- **Goldene Tasse:** Wer die goldene Tasse in der Kartenmitte aufhebt, bekommt pro Sekunde einen
+  Punkt, ist aber etwas langsamer. Ein harter Treffer oder Umfallen schlägt sie weg. Liegt sie
+  acht Sekunden herum oder fliegt aus dem Gebäude, steht sie wieder in der Mitte (Werte unter
+  `mug` in `config/balance.json`).
 
 Bots (drei Stärken) füllen leere Plätze oder dienen zum Üben allein.
 
@@ -250,8 +257,8 @@ wird, `m.model(…)` reine Deko. Für die Lobby kommt ein Knopf in `index.html` 
 `server/game/powerups.ts`.
 
 **Neuer Modus:** `GameMode` in `src/server/game/modes/` implementieren, in `modes/index.ts`
-registrieren, `ModeId` in `protocol.ts` ergänzen, in `Room.updateSettings` zulassen und in der Lobby
-(`index.html`, `ui.ts`) anbieten.
+registrieren, `MODE_IDS` und `MODE_NAMES` in `protocol.ts` ergänzen, eine Rundenzeit in `room.ts`
+setzen und in der Lobby (`index.html`, `ui.ts`) anbieten.
 
 **Neuer Gegenstand:** Typ und Kollisionsform in `content.ts`, Masse unter `props` in
 `balance.json`, Modell in `models.ts`.

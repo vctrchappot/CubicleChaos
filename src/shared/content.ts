@@ -63,6 +63,12 @@ export const FIGURES: Record<FigureId, string> = {
 };
 export const isFigure = (value: unknown): value is FigureId => (FIGURE_IDS as readonly unknown[]).includes(value);
 
+/** The two sides in team mode. */
+export const TEAMS = [
+  { name: 'Rot', color: '#e5484d', tag: '#ffb0b3' },
+  { name: 'Blau', color: '#0090ff', tag: '#a8d8ff' },
+] as const;
+
 export const PLAYER_COLORS = [
   '#e5484d', '#0090ff', '#30a46c', '#ffc53d', '#8e4ec6', '#f76b15',
   '#00a2c7', '#e93d82', '#99d52a', '#d6409f', '#ad7f58', '#8b8d98',

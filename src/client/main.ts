@@ -41,6 +41,7 @@ const ui = new Ui(
       savePrefs(prefs);
       net?.send({ t: 'loadout', loadout });
     },
+    team: (team) => net?.send({ t: 'team', team }),
     figure(figure) {
       prefs.figure = figure;
       savePrefs(prefs);

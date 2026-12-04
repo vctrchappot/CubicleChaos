@@ -128,9 +128,10 @@ button.primary:hover:not(:disabled) { background: #000; }
 .tag { font-size: 11px; font-weight: 600; color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 0 5px; }
 
 .field { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
-.segmented { display: inline-flex; background: #efece4; border-radius: 10px; padding: 3px; }
-.segmented button { border: 0; background: transparent; padding: 5px 10px; font-size: 13px; }
-.segmented button.active { background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12); }
+.segmented, .pick { display: inline-flex; flex-wrap: wrap; background: #efece4; border-radius: 10px; padding: 3px; }
+.segmented button, .pick button { border: 0; background: transparent; padding: 5px 10px; font-size: 13px; }
+.segmented button.active, .pick button.active { background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12); }
+#team-field { margin: 12px 0 0; }
 .segmented button:disabled.active { opacity: 1; }
 .stepper { display: inline-flex; align-items: center; gap: 4px; }
 .stepper button { width: 28px; padding: 3px 0; }

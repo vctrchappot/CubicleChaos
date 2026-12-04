@@ -4,7 +4,7 @@ import type { PropSpawn } from '../../shared/maps/types.ts';
 import type { V3 } from '../../shared/math.ts';
 import type { MoveState } from '../../shared/movement.ts';
 import type { EffectId } from '../../shared/powerups.ts';
-import type { HitSource, InputCmd, ItemKind, Loadout } from '../../shared/protocol.ts';
+import type { HitSource, InputCmd, ItemKind, Loadout, Team } from '../../shared/protocol.ts';
 import type { BotBrain } from './bots.ts';
 
 export interface Ragdoll {
@@ -45,6 +45,8 @@ export interface Player {
   active: boolean;
   loadout: Loadout;
   pendingLoadout: Loadout;
+  /** Side in team mode, otherwise -1. */
+  team: Team;
   move: MoveState;
   yaw: number;
   pitch: number;

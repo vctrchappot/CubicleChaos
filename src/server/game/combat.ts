@@ -6,7 +6,7 @@ import type { Game } from './game.ts';
 import { activeEffect, effectTuning } from './powerups.ts';
 import { dropCarried } from './hands.ts';
 import { RAGDOLL_HALF, RAGDOLL_RADIUS } from './physics.ts';
-import { playerCenter, playerVelocity } from './queries.ts';
+import { allied, playerCenter, playerVelocity } from './queries.ts';
 import type { HitParams, Player } from './types.ts';
 
 export const roundPos = (p: V3): V3 => v3(Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100, Math.round(p.z * 100) / 100);
@@ -20,6 +20,7 @@ export function applyHit(game: Game, target: Player, hit: HitParams): boolean {
   if (!target.alive || !target.active) return false;
   const self = hit.attacker === target.id;
   if (target.protection > 0 && !self) return false;
+  if (allied(game, hit.attacker, target.id)) return false;
   if (activeEffect(target) === 'invincible') return false;
   const c = game.balance.combat;
 
@@ -29,6 +30,8 @@ export function applyHit(game: Game, target: Player, hit: HitParams): boolean {
   const effect = activeEffect(target);
   knockback *= effectTuning(game, target)?.knockbackMul ?? 1;
   if (effect === 'steady') ragdoll = 0;
+  // Clinging to the prize: harder to push around while carrying it.
+  if (game.mug?.carrier === target.id) knockback *= game.balance.mug.carrierKnockbackMul;
   if (target.immunity > 0) {
     knockback *= c.immunityKnockbackMul;
     damage *= c.immunityDamageMul;
@@ -42,6 +45,7 @@ export function applyHit(game: Game, target: Player, hit: HitParams): boolean {
   const dv = scale(hit.impulse, knockback);
   const strength = length(dv);
   if (ragdoll > 0 || strength > 6) dropCarried(game, target);
+  if (ragdoll > 0 || strength > game.balance.mug.dropStrength) game.mode.disrupt?.(game, target);
   stopReel(game, target);
   for (const g of target.gadgets) g.windup = 0;
 

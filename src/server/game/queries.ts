@@ -52,6 +52,13 @@ export function targetable(p: Player): boolean {
   return p.alive && p.active;
 }
 
+/** Team mates: nothing one of them does can hurt or push the other. */
+export function allied(game: Game, a: number, b: number): boolean {
+  if (a === b) return false;
+  const team = game.players.get(a)?.team ?? -1;
+  return team >= 0 && game.players.get(b)?.team === team;
+}
+
 export function hasLineOfSight(game: Game, from: V3, to: V3): boolean {
   const d = dist(from, to);
   if (d < 0.01) return true;
@@ -64,7 +71,8 @@ export function raycastPlayers(
   const end = add(origin, scale(dir, range));
   let best: { player: Player; t: number } | null = null;
   for (const p of game.players.values()) {
-    if (p.id === exclude || !targetable(p)) continue;
+    // Shots and cones pass through team mates.
+    if (p.id === exclude || !targetable(p) || allied(game, exclude, p.id)) continue;
     const r = distanceToPlayer(p, origin, end, time);
     if (r.distance > PLAYER_HIT_RADIUS + radius) continue;
     const t = r.s * range;
@@ -108,7 +116,7 @@ function inCone(game: Game, origin: V3, dir: V3, range: number, halfAngle: numbe
 export function playersInCone(game: Game, origin: V3, dir: V3, range: number, halfAngle: number, exclude: number): ConeHit<Player>[] {
   const result: ConeHit<Player>[] = [];
   for (const p of game.players.values()) {
-    if (p.id === exclude || !targetable(p)) continue;
+    if (p.id === exclude || !targetable(p) || allied(game, exclude, p.id)) continue;
     const seg = playerSegment(p);
     for (const point of [playerCenter(p), seg.a, seg.b]) {
       const hit = inCone(game, origin, dir, range, halfAngle, point, PLAYER_HIT_RADIUS);

@@ -1,10 +1,11 @@
 import type { Balance } from '../shared/balance.ts';
-import { FIGURES, FIGURE_IDS, GADGETS, GADGET_IDS } from '../shared/content.ts';
+import { FIGURES, FIGURE_IDS, GADGETS, GADGET_IDS, TEAMS } from '../shared/content.ts';
+import { MODE_NAMES } from '../shared/protocol.ts';
 import { EVENTS } from '../shared/events.ts';
 import { EFFECTS, EFFECT_IDS } from '../shared/powerups.ts';
 import type { FigureId, GadgetId } from '../shared/content.ts';
 import { portrait } from './render/portraits.ts';
-import type { LobbyPlayer, Loadout, MatchSettings, MatchSnap, SelfState, ServerMessage } from '../shared/protocol.ts';
+import type { LobbyPlayer, Loadout, MatchSettings, MatchSnap, MugSnap, SelfState, ServerMessage, Team } from '../shared/protocol.ts';
 
 type LobbyMessage = Extract<ServerMessage, { t: 'lobby' }>;
 
@@ -25,6 +26,8 @@ function setText(node: HTMLElement, text: string): void {
 const LIMITS = { rounds: [1, 10], winsNeeded: [1, 10], roundTime: [30, 300], bots: [0, 11] } as const;
 
 const MODE_HELP = {
+  teams: 'Rot gegen Blau ohne Eigenbeschuss. Punkte wie im Free for All, aber pro Team gezählt.',
+  mug: 'Schnapp dir die goldene Tasse: 1 Punkt pro Sekunde. Wer hart getroffen wird, lässt sie fallen.',
   ffa: 'Jeder gegen jeden. KO = 1 Punkt, Ring-Out = 2, selbst rausfliegen = −1.',
   lms: 'Ein Leben pro Runde. Nach Ablauf der Zeit Feueralarm: Nerven schwinden, alles fliegt weiter. Höchstens doppelt so viele Runden wie Siege.',
 };
@@ -40,6 +43,7 @@ export interface UiActions {
   unban(ban: number): void;
   loadout(loadout: Loadout): void;
   figure(figure: FigureId): void;
+  team(team: Team): void;
   resume(): void;
   leave(): void;
 }
@@ -55,6 +59,8 @@ export class Ui {
   private scoreKey = '';
   private peopleKey = '';
   private figureKey = '';
+  /** Golden mug state from the latest snapshot. */
+  mug: MugSnap | null = null;
   /** Position of the slot machine while a mystery box is rolling. */
   private reel = 0;
   private reelTimer = 0;
@@ -97,6 +103,7 @@ export class Ui {
       stepper.append(minus, el('output'), plus);
     }
     this.buildLoadouts();
+    for (const button of $('team-pick').querySelectorAll('button')) button.onclick = () => actions.team(Number(button.dataset.team) as Team);
     for (const id of FIGURE_IDS) {
       const button = el('button');
       button.type = 'button';
@@ -214,6 +221,9 @@ export class Ui {
     setText($('player-count'), `${msg.players.length}/12`);
     this.renderPeople(msg, host);
     if (msg.phase === 'lobby') this.renderFigures();
+    $('team-field').hidden = msg.settings.mode !== 'teams';
+    const wish = this.player(this.myId)?.team ?? -1;
+    for (const button of $('team-pick').querySelectorAll('button')) button.classList.toggle('active', Number(button.dataset.team) === wish);
 
     const s = msg.settings;
     for (const control of document.querySelectorAll<HTMLElement>('.segmented')) {
@@ -227,7 +237,7 @@ export class Ui {
       setText(stepper.querySelector('output')!, String(s[stepper.dataset.setting as keyof typeof LIMITS]));
       for (const button of stepper.querySelectorAll('button')) button.disabled = !host;
     }
-    for (const node of document.querySelectorAll<HTMLElement>('[data-only]')) node.hidden = node.dataset.only !== s.mode;
+    for (const node of document.querySelectorAll<HTMLElement>('[data-only]')) node.hidden = !node.dataset.only!.split(' ').includes(s.mode);
     setText($('time-label'), s.mode === 'lms' ? 'Sekunden bis Feueralarm' : 'Rundenzeit (s)');
     setText($('mode-help'), MODE_HELP[s.mode]);
     $('start').hidden = !host;
@@ -290,12 +300,15 @@ export class Ui {
     const seconds = Math.ceil(match.timeLeft);
     setText(timer, match.suddenDeath ? '🔥' : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`);
     timer.classList.toggle('urgent', match.phase === 'playing' && seconds <= 10 && !match.suddenDeath);
-    const mode = match.mode === 'ffa' ? 'Free for All' : 'Last Man Standing';
+    const mode = MODE_NAMES[match.mode];
     setText($('mode-name'), match.event ? `${mode} · ${EVENTS[match.event].name}` : mode);
-    setText($('round-label'), match.mode === 'ffa' ? `Runde ${match.round}/${match.totalRounds}` : `Runde ${match.round} · bis ${match.totalRounds} ${match.totalRounds === 1 ? 'Sieg' : 'Siege'}`);
+    setText($('round-label'), match.mode !== 'lms' ? `Runde ${match.round}/${match.totalRounds}` : `Runde ${match.round} · bis ${match.totalRounds} ${match.totalRounds === 1 ? 'Sieg' : 'Siege'}`);
 
     const me = this.player(this.myId);
-    if (match.mode === 'ffa') {
+    if (match.teams && me && me.team >= 0) {
+      const [red, blue] = match.teams.score;
+      setText($('standing'), `Du bist Team ${TEAMS[me.team as 0 | 1].name} · Rot ${red} : ${blue} Blau · Du: ${me.score}`);
+    } else if (match.mode !== 'lms') {
       const leader = [...players].sort((a, b) => b.score - a.score)[0];
       setText($('standing'), me && leader ? `Du: ${me.score} · Führung: ${leader.name} ${leader.score}` : '');
     } else {
@@ -319,6 +332,7 @@ export class Ui {
     let sub = '';
     if (!locked && !this.menuOpen && match.phase !== 'matchEnd') hint = 'Klicken, um zu spielen';
     else if (self?.ragdoll && self.alive) hint = 'Leertaste hämmern, um schneller aufzustehen';
+    else if (self?.alive && this.mug?.carrier === this.myId) hint = 'Du hast die goldene Tasse: durchhalten!';
     else if (self?.alive && self.carry) hint = 'Linksklick werfen (halten = fester) · E ablegen';
     else if (self?.protected) hint = 'Spawnschutz, bis du angreifst';
     else if (spectating) hint = `Zuschauen: ${spectating} · Klick für den nächsten`;
@@ -439,21 +453,28 @@ export class Ui {
     if (key === this.scoreKey) return;
     this.scoreKey = key;
 
-    const names = match.winners.map((id) => this.player(id)?.name ?? '?').join(' & ');
+    // A team wins as one; listing everybody would be too long.
+    const side = match.teams ? this.player(match.winners[0] ?? 0)?.team ?? -1 : -1;
+    const team = side >= 0 ? `Team ${TEAMS[side as 0 | 1].name}` : '';
+    const names = team || match.winners.map((id) => this.player(id)?.name ?? '?').join(' & ');
     let title = 'Punktestand';
     let sub = '';
     if (match.phase === 'roundEnd') {
       title = names ? `Runde an ${names}` : 'Niemand gewinnt diese Runde';
       sub = `Weiter in ${Math.ceil(match.timeLeft)} …`;
     } else if (match.phase === 'matchEnd') {
-      title = names ? `${names} ${match.winners.length > 1 ? 'gewinnen' : 'gewinnt'} das Match!` : 'Unentschieden';
+      title = names ? `${names} ${!team && match.winners.length > 1 ? 'gewinnen' : 'gewinnt'} das Match!` : 'Unentschieden';
       sub = `Zurück in die Lobby in ${Math.ceil(match.timeLeft)} …`;
+    }
+    if (match.teams) {
+      const { score, wins } = match.teams;
+      sub = [`Runde: Rot ${score[0]} : ${score[1]} Blau · Rundensiege ${wins[0]} : ${wins[1]}`, sub].filter(Boolean).join(' · ');
     }
     setText($('score-title'), title);
     setText($('score-sub'), sub);
 
     const order = [...this.lobby.players].sort((a, b) =>
-      match.mode === 'lms' ? b.wins - a.wins || b.score - a.score : b.score - a.score || b.kos - a.kos);
+      match.mode === 'lms' ? b.wins - a.wins || b.score - a.score : (match.teams ? a.team - b.team : 0) || b.score - a.score || b.kos - a.kos);
     $('score-body').replaceChildren(
       ...order.map((p) => {
         const row = el('tr', [p.id === this.myId ? 'me' : '', match.winners.includes(p.id) && match.phase !== 'playing' ? 'winner' : ''].join(' ').trim());

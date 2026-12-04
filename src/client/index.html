@@ -45,6 +45,8 @@
           <div class="segmented" data-setting="mode">
             <button type="button" data-value="ffa">Free for All</button>
             <button type="button" data-value="lms">Last Man Standing</button>
+            <button type="button" data-value="teams">Abteilungskampf</button>
+            <button type="button" data-value="mug">Goldene Tasse</button>
           </div>
         </div>
         <p class="muted small" id="mode-help"></p>
@@ -71,7 +73,7 @@
             <button type="button" data-value="off">Aus</button>
           </div>
         </div>
-        <div class="field" data-only="ffa"><span>Runden</span><div class="stepper" data-setting="rounds" data-step="1"></div></div>
+        <div class="field" data-only="ffa teams mug"><span>Runden</span><div class="stepper" data-setting="rounds" data-step="1"></div></div>
         <div class="field" data-only="lms"><span>Rundensiege bis zum Sieg</span><div class="stepper" data-setting="winsNeeded" data-step="1"></div></div>
         <div class="field"><span id="time-label">Rundenzeit (s)</span><div class="stepper" data-setting="roundTime" data-step="15"></div></div>
         <div class="field"><span>Bots</span><div class="stepper" data-setting="bots" data-step="1"></div></div>
@@ -90,6 +92,14 @@
       <div class="card" id="figure-card">
         <h2>Deine Figur</h2>
         <div id="figures"></div>
+        <div class="field" id="team-field" hidden>
+          <span>Dein Team</span>
+          <div class="pick" id="team-pick">
+            <button type="button" data-team="-1">Egal</button>
+            <button type="button" data-team="0">Rot</button>
+            <button type="button" data-team="1">Blau</button>
+          </div>
+        </div>
       </div>
 
       <div class="card" id="loadout-card">

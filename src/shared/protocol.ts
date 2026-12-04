@@ -12,7 +12,13 @@ export const TICK = 1 / TICK_RATE;
 export const SNAPSHOT_EVERY = 2;
 export const MAX_PLAYERS = 12;
 
-export type ModeId = 'ffa' | 'lms';
+export const MODE_IDS = ['ffa', 'lms', 'teams', 'mug'] as const;
+export type ModeId = (typeof MODE_IDS)[number];
+export const MODE_NAMES: Record<ModeId, string> = {
+  ffa: 'Free for All', lms: 'Last Man Standing', teams: 'Abteilungskampf', mug: 'Goldene Tasse',
+};
+/** 0 or 1 in team mode, -1 for none (or "surprise me" as a choice). */
+export type Team = -1 | 0 | 1;
 export type Phase = 'lobby' | 'countdown' | 'playing' | 'roundEnd' | 'matchEnd';
 export type Loadout = [GadgetId, GadgetId];
 
@@ -46,6 +52,7 @@ export interface InputCmd {
 export type ClientMessage =
   | { t: 'hello'; v: number; name: string; token: string; loadout: Loadout; figure?: FigureId }
   | { t: 'figure'; figure: FigureId }
+  | { t: 'team'; team: Team }
   | { t: 'in'; c: InputCmd }
   | { t: 'loadout'; loadout: Loadout }
   | { t: 'settings'; settings: Partial<MatchSettings> }
@@ -63,6 +70,8 @@ export interface LobbyPlayer {
   name: string;
   color: string;
   figure: FigureId;
+  /** Assigned side during a team match, otherwise the wish for the next one. */
+  team: Team;
   bot: boolean;
   host: boolean;
   connected: boolean;
@@ -154,6 +163,14 @@ export interface MatchSnap {
   winners: number[];
   /** Twist of the current round. */
   event: EventId | null;
+  /** Team mode: points of this round and rounds won. */
+  teams?: { score: [number, number]; wins: [number, number] };
+}
+
+/** Golden mug mode: who carries it, or where it stands. */
+export interface MugSnap {
+  carrier: number;
+  p: [number, number, number];
 }
 
 export interface Snapshot {
@@ -168,6 +185,7 @@ export interface Snapshot {
   coffee: number[];
   /** Indices of mystery boxes that are currently available. */
   boxes: number[];
+  mug: MugSnap | null;
   match: MatchSnap;
   events: GameEvent[];
 }
@@ -186,6 +204,7 @@ export type GameEvent =
   | { k: 'bounce'; pos: V3 }
   | { k: 'deflect'; pos: V3 }
   | { k: 'coffee'; id: number; pos: V3 }
+  | { k: 'mug'; id: number; state: 'taken' | 'dropped' | 'home'; pos: V3 }
   | { k: 'powerup'; id: number; pos: V3 }
   | { k: 'effect'; id: number; effect: EffectId }
   | { k: 'spawn'; id: number; pos: V3 }

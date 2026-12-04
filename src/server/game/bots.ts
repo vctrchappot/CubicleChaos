@@ -6,7 +6,7 @@ import { Button } from '../../shared/movement.ts';
 import type { InputCmd, Loadout, MatchSettings } from '../../shared/protocol.ts';
 import type { Game } from './game.ts';
 import { findPath, hasFloor, navGraph, walkable } from './nav.ts';
-import { hasLineOfSight, playerCenter, playerEye, playerVelocity, targetable } from './queries.ts';
+import { allied, hasLineOfSight, playerCenter, playerEye, playerVelocity, targetable } from './queries.ts';
 import type { Player } from './types.ts';
 
 interface Skill {
@@ -46,6 +46,9 @@ export interface BotBrain {
   stuck: number;
   last: V3;
   seq: number;
+  /** Where to run while holding the golden mug. */
+  refuge: V3 | null;
+  refugeTime: number;
 }
 
 export function createBot(game: { random: () => number }, skill: MatchSettings['botSkill']): { brain: BotBrain; loadout: Loadout } {
@@ -59,7 +62,7 @@ export function createBot(game: { random: () => number }, skill: MatchSettings['
     loadout: [first, second],
     brain: {
       skill: SKILLS[skill], yaw: 0, pitch: 0, target: 0, seenFor: 0, path: [], repath: 0, slot: 0,
-      noise: v3(), noiseTimer: 0, strafe: 1, strafeTimer: 0, fireHeld: 0, triggerCooldown: 0, stuck: 0, last: v3(), seq: 0,
+      noise: v3(), noiseTimer: 0, strafe: 1, strafeTimer: 0, fireHeld: 0, triggerCooldown: 0, stuck: 0, last: v3(), seq: 0, refuge: null, refugeTime: 0,
     },
   };
 }
@@ -73,9 +76,10 @@ function chooseTarget(game: Game, p: Player): Player | null {
   let bestScore = Infinity;
   const eye = playerEye(p);
   for (const o of game.players.values()) {
-    if (o === p || !targetable(o)) continue;
+    if (o === p || !targetable(o) || allied(game, p.id, o.id)) continue;
     const c = playerCenter(o);
-    const score = dist(eye, c) + (hasLineOfSight(game, eye, c) ? 0 : 14) + (o.protection > 0 ? 10 : 0) - (o.id === p.bot!.target ? 3 : 0);
+    const score = dist(eye, c) + (hasLineOfSight(game, eye, c) ? 0 : 14) + (o.protection > 0 ? 10 : 0) - (o.id === p.bot!.target ? 3 : 0)
+      - (game.mug?.carrier === o.id ? 20 : 0);
     if (score < bestScore) {
       best = o;
       bestScore = score;
@@ -105,6 +109,39 @@ function nearbyBox(game: Game, pos: V3): V3 | undefined {
   return game.map.mystery.find(
     (b, i) => game.boxes[i]! <= 0 && Math.abs(b.y - pos.y) < 0.6 && Math.hypot(b.x - pos.x, b.z - pos.z) < 7 && walkable(game.world, pos, b),
   );
+}
+
+/** The waypoint furthest from every opponent. */
+function refuge(game: Game, p: Player): V3 {
+  const others = [...game.players.values()].filter((o) => o !== p && targetable(o));
+  let best = game.map.waypoints[0]!;
+  let bestScore = -Infinity;
+  for (const spot of game.map.waypoints) {
+    const near = others.reduce((min, o) => Math.min(min, dist(spot, o.move)), 40);
+    // Far from them, but not at the other end of the building.
+    const score = near - dist(spot, p.move) * 0.3 + game.random() * 3;
+    if (score > bestScore) {
+      best = spot;
+      bestScore = score;
+    }
+  }
+  return v3(best.x, best.y, best.z);
+}
+
+/** In the mug mode the prize matters more than the nearest opponent. */
+function objectiveOf(game: Game, p: Player, bot: BotBrain, dt: number): V3 | null {
+  const mug = game.mug;
+  if (!mug || game.phase !== 'playing') return null;
+  if (mug.carrier === p.id) {
+    bot.refugeTime -= dt;
+    if (!bot.refuge || bot.refugeTime <= 0 || dist(bot.refuge, p.move) < 1.5) {
+      bot.refuge = refuge(game, p);
+      bot.refugeTime = 4;
+    }
+    return bot.refuge;
+  }
+  // Fetch a free mug; a carried one is chased as the preferred target.
+  return mug.carrier ? null : v3(mug.pos.x, mug.pos.y, mug.pos.z);
 }
 
 /** Produces one input per tick, exactly like a human client would. */
@@ -180,8 +217,9 @@ export function think(game: Game, p: Player, bot: BotBrain, dt: number): InputCm
   const wantPitch = clamp(Math.atan2(aim.y - eye.y, Math.hypot(aim.x - eye.x, aim.z - eye.z)) + bot.noise.y * error, -1.5, 1.5);
 
   // Navigate: straight when the way is clear, otherwise along waypoints.
-  const direct = visible && walkable(game.world, pos, v3(target.move.x, target.move.y, target.move.z));
-  let goal = v3(target.move.x, target.move.y, target.move.z);
+  const objective = objectiveOf(game, p, bot, dt);
+  let goal = objective ?? v3(target.move.x, target.move.y, target.move.z);
+  const direct = (objective !== null || visible) && walkable(game.world, pos, goal);
   if (!direct) {
     if (bot.repath <= 0) {
       bot.repath = 1 + r() * 0.5;
@@ -200,7 +238,7 @@ export function think(game: Game, p: Player, bot: BotBrain, dt: number): InputCm
   bot.pitch += ((visible ? wantPitch : 0) - bot.pitch) * turn;
 
   // A mystery box around the corner is too tempting to ignore.
-  const box = p.power ? undefined : nearbyBox(game, pos);
+  const box = p.power || objective ? undefined : nearbyBox(game, pos);
   if (box) goal = box;
 
   // Movement relative to the world, converted to keys relative to the view.
@@ -209,7 +247,7 @@ export function think(game: Game, p: Player, bot: BotBrain, dt: number): InputCm
   let mx = toGoal.x / gl;
   let mz = toGoal.z / gl;
   const preferred = gadget === 'blower' || gadget === 'extinguisher' ? 2.5 : gadget === 'taser' ? 4 : 5.5;
-  if (!box && direct && distance < preferred + 1) {
+  if (!box && !objective && direct && distance < preferred + 1) {
     const back = distance < preferred - 1.5 ? -0.6 : 0.15;
     const side = bot.strafe * 0.9;
     const nx = mx * back - mz * side;

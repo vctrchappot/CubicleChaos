@@ -166,6 +166,13 @@
     "ball": { "mass": 2, "restitution": 0.92, "friction": 0.4 },
     "gascan": { "mass": 12, "restitution": 0.3, "friction": 0.7, "explodeSpeed": 11, "explodeRadius": 5, "explodeKnockback": 17, "explodeDamage": 30 }
   },
+  "mug": {
+    "returnTime": 8,
+    "dropCooldown": 1,
+    "dropStrength": 10,
+    "carrierSpeed": 0.92,
+    "carrierKnockbackMul": 0.6
+  },
   "events": {
     "lowGravityScale": 0.45,
     "slipperyFriction": 0.18,

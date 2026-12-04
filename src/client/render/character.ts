@@ -98,7 +98,7 @@ export class Character {
   private blend = 0;
   private readonly previousCenter = new THREE.Vector3();
 
-  constructor(color: string, name: string, figure: FigureId) {
+  constructor(color: string, name: string, figure: FigureId, tagColor = '#ffffff') {
     this.torso = new THREE.Group();
     this.torso.add(figurePart(figure, 'torso', color));
     const face = figurePart(figure, 'head', color);
@@ -135,7 +135,7 @@ export class Character {
       new THREE.MeshBasicMaterial({ color: '#ffffff', wireframe: true, transparent: true, opacity: 0.35 }),
     );
 
-    const label = textTexture(name, { size: 48, color: '#ffffff', stroke: '#16181d' });
+    const label = textTexture(name, { size: 48, color: tagColor, stroke: '#16181d' });
     this.tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: label.texture, depthTest: true, transparent: true }));
     this.tag.scale.set(0.24 * label.aspect, 0.24, 1);
 

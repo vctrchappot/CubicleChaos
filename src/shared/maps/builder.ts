@@ -7,7 +7,7 @@ export class MapBuilder {
   readonly map: GameMap;
 
   constructor(id: string, name: string, killY: number) {
-    this.map = { id, name, killY, playable: [], colors: {}, boxes: [], glass: [], props: [], spawns: [], pads: [], coffee: [], mystery: [], waypoints: [], decorations: [] };
+    this.map = { id, name, killY, playable: [], colors: {}, boxes: [], glass: [], props: [], spawns: [], pads: [], coffee: [], goal: { x: 0, y: 0, z: 0 }, mystery: [], waypoints: [], decorations: [] };
   }
 
   /** Adds a box from its corner ranges. */
