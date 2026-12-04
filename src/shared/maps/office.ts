@@ -74,6 +74,13 @@ function build(): GameMap {
       m.prop('monitor', x + 0.35, 0.8, z + 0.4, Math.PI);
       m.prop('chair', x - 0.2, 0, z - 1.55, Math.PI);
       m.prop('chair', x + 0.2, 0, z + 1.55);
+      // Desk clutter, mirrored between the two seats.
+      m.stand('mouse', x - 0.02, 0.8, z - 0.78);
+      m.stand('mouse', x + 0.02, 0.8, z + 0.78, Math.PI);
+      m.stand(x < -8 ? 'paperstack' : 'papers', x + 0.55, 0.8, z - 0.55, x < -8 ? 0.2 : Math.PI / 2);
+      m.stand(z < 0 ? 'succulent' : 'bookstack', x - 0.62, 0.8, z + 0.4);
+      m.stand(x < -8 ? 'pens' : 'stapler', x - 0.76, 0.8, z - 0.62, 0.5);
+      m.stand(x < -8 ? 'binder' : 'paperstack', x + 0.62, 0.8, z + 0.55, -0.15);
     }
     m.box('partition', -8.17, -8.03, 0, 1.4, z - 1.2, z + 1.2);
   }
@@ -108,6 +115,11 @@ function build(): GameMap {
   m.box('trim', 13.93, 14.07, 3, 3.2, 6, 15);
   m.furniture('table', 'wood', 5.6, 11.4, 0, 0.82, 9.4, 11.6);
   m.model('phone', 7, 0.92, 10.4);
+  m.stand('papers', 9.4, 0.82, 10.2, 0.3);
+  m.stand('briefcase', 6.2, 0.82, 10.8, 0.9);
+  m.stand('paperstack', 7.6, 0.82, 11.2, -0.2);
+  m.stand('succulent', 11, 0.82, 10.5);
+  m.stand('pens', 8, 0.82, 9.9, 1.2);
   m.model('soda', 10.1, 0.905, 11.1);
   for (const x of [6.4, 8.5, 10.6]) {
     m.prop('chair', x, 0, 8.7, Math.PI);
@@ -117,7 +129,13 @@ function build(): GameMap {
   m.prop('plant', 13.3, 0, 14.3);
 
   // Kitchen in the south west.
-  m.box('counter', -12.6, -6.4, 0, 1, 13.9, 15);
+  m.cabinets('kitchendoor', -12.6, -6.4, 1, 13.9, 15);
+  m.stand('microwave', -10.2, 1, 14.5);
+  m.stand('blender', -9.2, 1, 14.5);
+  m.stand('espresso', -8.4, 1, 14.5);
+  m.stand('fern', -6.7, 1, 14.5);
+  m.stand('succulent', -9.2, 0.78, 10);
+  m.stand('paperstack', -8.9, 0.78, 10.4, 0.4);
   m.furniture('vending', 'counter', -5, -3.8, 0, 2.2, 13.6, 15);
   m.furniture('table', 'wood', -10, -8, 0, 0.78, 9.6, 10.8);
   m.model('soda', -8.4, 0.865, 10.5);
@@ -148,6 +166,9 @@ function build(): GameMap {
   m.box('counter', 15.6, 19, 0, 1.1, 8.6, 9.6);
   m.prop('monitor', 17.3, 1.1, 9.1, Math.PI);
   m.model('phone', 16.4, 1.2, 9.1);
+  m.stand('fern', 15.9, 1.1, 9.1);
+  m.stand('paperstack', 18.1, 1.1, 9.1, 0.3);
+  m.stand('tablelamp', 18.7, 1.1, 9.1);
   m.prop('chair', 17.3, 0, 10.6);
   m.prop('plant', 19.3, 0, 4);
   m.prop('plant', 19.3, 0, -4);
@@ -176,6 +197,26 @@ function build(): GameMap {
   m.prop('plant', -19.2, UP, 4);
   m.prop('box', -19.2, UP, 7.2);
   m.prop('bin', -15, UP, -7.5);
+
+  // Walls and corners. Free-standing things stay out of the walking lanes.
+  m.poster(18.7, 2.35, -6.98, 0, 'NUR DIE IT\nDARF REIN\n(und du)', '#4a7fb5', 1, 1.2);
+  m.stand('radio', 18.25, 1.4, -6.65, Math.PI);
+  m.stand('binder', 19.1, 1.4, -6.65, Math.PI / 2);
+  m.poster(18, 2.2, -7.22, Math.PI, 'BITTE\nNICHTS\nANFASSEN', '#e0795a');
+  m.poster(11.98, 2.1, -12.7, -Math.PI / 2, 'TEAMWORK\nmacht den\nDreck weg', '#30a46c');
+  m.poster(15.9, 4.9, -14.97, 0, 'QUARTALSZIEL:\nÜBERLEBEN', '#8e4ec6', 1.8, 1);
+  for (const [x, z] of [[-19.55, -14.55], [-19.55, 14.5], [19.55, 14.5], [19.55, -14.55]] as const) m.stand('pottedplant', x, 0, z);
+  m.stand('floorlamp', -19.6, UP, -14.55);
+  m.stand('floorlamp', -19.6, UP, 7.7);
+  m.stand('openbox', -12.9, 0, -6.2, 0.7);
+  for (const [x, z, yaw] of [[-19.82, -14.82, 0], [19.82, 14.82, Math.PI], [19.82, -14.82, 0], [-19.82, 14.82, Math.PI]] as const) m.model('cctv', x, 6.5, z, yaw);
+  for (const x of [-12, 8]) {
+    m.stand('officefan', x, CEIL - 0.7, -2);
+  }
+  for (const [x, z] of [[-16, 9.5], [-2, -4.5], [4, 3], [16, -2]] as const) m.map.decorations.push({ kind: 'model', model: 'airvent', x, y: CEIL - 0.03, z, pitch: Math.PI / 2 });
+
+  m.roof(20, CEIL, [-12.5, -7.5, 8, 13], -14.45);
+  m.pit(9, 13, -5, 1, '#7d838f');
 
   // Static launch pads.
   m.map.pads.push({ x: -6.5, y: 0, z: -7.6, radius: 0.8, speed: 14.8 });
@@ -216,10 +257,10 @@ function build(): GameMap {
   }
   m.map.decorations.push({ kind: 'whiteboard', x: 13.85, y: 1.7, z: 10.5, w: 0.05, h: 1.4, d: 3.4, text: 'SYNERGIE Q4 ↗' });
   m.map.decorations.push({ kind: 'sign', x: -8.9, y: 2.8, z: 14.9, yaw: Math.PI, text: 'KAFFEEKÜCHE' });
-  m.map.decorations.push({ kind: 'sign', x: 16.5, y: 2.9, z: -6.97, yaw: 0, text: 'SERVERRAUM' });
+  m.map.decorations.push({ kind: 'sign', x: 17.2, y: 2.9, z: -6.96, yaw: 0, text: 'SERVERRAUM' });
   m.map.decorations.push({ kind: 'sign', x: 19.97, y: 3.6, z: 0, yaw: -Math.PI / 2, text: 'DACHTERRASSE' });
   m.map.decorations.push({ kind: 'sign', x: 11, y: 2.6, z: -5.2, text: 'LIFT DEFEKT' });
-  m.map.decorations.push({ kind: 'rug', x: -1.3, y: 0.005, z: 0.2, w: 4.6, d: 3.6 });
+  m.map.decorations.push({ kind: 'model', model: 'rug-soft', x: -1.3, y: 0.008, z: 0.2, w: 4.8, h: 0.016, d: 3.6 });
   m.map.decorations.push({ kind: 'city', x: 0, y: -60, z: 0, w: 39, d: 29, text: 'antenna' });
 
   return m.map;

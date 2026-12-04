@@ -32,6 +32,38 @@ export class MapBuilder {
     this.map.decorations.push({ kind: 'model', model, x, y, z, yaw });
   }
 
+  /** Decoration without collision, standing on the surface at height `y`. */
+  stand(model: string, x: number, y: number, z: number, yaw = 0): void {
+    this.map.decorations.push({ kind: 'model', model, x, y, z, yaw, stand: true });
+  }
+
+  /** Beams under the ceiling and a duct along one side. All out of reach, so nothing collides. */
+  roof(halfWidth: number, ceiling: number, beams: readonly number[], ductZ: number): void {
+    for (const z of beams) this.map.decorations.push({ kind: 'beam', x: 0, y: ceiling - 0.11, z, w: halfWidth * 2, h: 0.22, d: 0.2 });
+    this.map.decorations.push({ kind: 'duct', x: 0, y: ceiling - 0.55, z: ductZ, w: halfWidth * 2 - 0.4 });
+  }
+
+  /** The inside of a hole in the floor, given by its edges. */
+  pit(x0: number, x1: number, z0: number, z1: number, color: string): void {
+    this.map.decorations.push({ kind: 'pit', x: (x0 + x1) / 2, y: -3.5, z: (z0 + z1) / 2, w: x1 - x0, h: 6, d: z1 - z0, color });
+  }
+
+  /** Framed poster on a wall; yaw 0 faces +Z. */
+  poster(x: number, y: number, z: number, yaw: number, text: string, color: string, w = 1, h = 1.3): void {
+    this.map.decorations.push({ kind: 'poster', x, y, z, yaw, text, color, w, h });
+  }
+
+  /** A run of identical cabinets that fills one collision box, with a worktop on top. */
+  cabinets(model: string, x0: number, x1: number, top: number, z0: number, z1: number, yaw = 0): void {
+    this.box('counter', x0, x1, 0, top - 0.06, z0, z1).hidden = true;
+    this.box('trim', x0 - 0.03, x1 + 0.03, top - 0.06, top, z0 - 0.03, z1 + 0.03);
+    const count = Math.max(1, Math.round((x1 - x0) / 0.8));
+    const width = (x1 - x0) / count;
+    for (let i = 0; i < count; i++) {
+      this.map.decorations.push({ kind: 'model', model, yaw, x: x0 + width * (i + 0.5), y: (top - 0.06) / 2, z: (z0 + z1) / 2, w: width, h: top - 0.06, d: z1 - z0 });
+    }
+  }
+
   glass(x0: number, x1: number, y0: number, y1: number, z0: number, z1: number): void {
     this.map.glass.push({ glass: this.map.glass.length, x0, x1, y0, y1, z0, z1 });
   }

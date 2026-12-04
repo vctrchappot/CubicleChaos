@@ -3,7 +3,7 @@ import { PROP_SHAPES } from '../../shared/content.ts';
 import type { GadgetId, PropType } from '../../shared/content.ts';
 import type { ItemKind } from '../../shared/protocol.ts';
 import { frontPoint, model } from './assets.ts';
-import { box, cylinder, group, mat, sphere } from './build.ts';
+import { box, cylinder, group, lathe, mat, ring, sphere, tube } from './build.ts';
 
 /*
  * Props are centred on their physics body, matching PROP_SHAPES. Most come from the
@@ -19,26 +19,49 @@ export function propModel(type: PropType): THREE.Group {
     case 'cooler':
     case 'bin':
       return group(model(type));
-    case 'coffeemaker':
+    case 'coffeemaker': {
+      const handle = ring(0.06, 0.014, '#22252c', 0.12, -0.03, -0.07);
+      handle.rotation.set(0, 0, 0);
       return group(
-        box(0.44, 0.14, 0.4, '#22252c', 0, -0.21, 0),
-        box(0.44, 0.4, 0.16, '#a5333a', 0, 0.06, 0.12),
-        box(0.44, 0.12, 0.4, '#a5333a', 0, 0.22, 0),
-        cylinder(0.11, 0.09, 0.2, '#6b4a33', 0, -0.04, -0.07),
+        // Base with drip grille, back column, brewing head and water tank.
+        box(0.44, 0.1, 0.4, '#22252c', 0, -0.23, 0),
+        ...[-0.13, -0.08, -0.03].map((z) => box(0.2, 0.008, 0.016, '#8b8f99', 0, -0.178, z - 0.01)),
+        box(0.44, 0.4, 0.16, '#a5333a', 0, 0.02, 0.12),
+        box(0.44, 0.13, 0.38, '#a5333a', 0, 0.2, 0.01),
+        box(0.36, 0.03, 0.3, '#c93338', 0, 0.275, 0.02),
+        box(0.14, 0.3, 0.03, '#7fd0f5', -0.12, 0.02, 0.205),
+        cylinder(0.05, 0.035, 0.07, '#22252c', 0, 0.11, -0.07),
+        // Buttons and a little display.
+        box(0.13, 0.06, 0.012, '#9be8ff', -0.1, 0.2, -0.182),
+        cylinder(0.022, 0.022, 0.02, '#ffc53d', 0.07, 0.2, -0.18).rotateX(Math.PI / 2),
+        cylinder(0.022, 0.022, 0.02, '#c9ccd4', 0.14, 0.2, -0.18).rotateX(Math.PI / 2),
+        // The pot.
+        lathe([[0, -0.1], [0.085, -0.1], [0.11, -0.04], [0.105, 0.02], [0.075, 0.06], [0.085, 0.075], [0, 0.075]], '#6b4a33', 0, -0.075, -0.07),
+        ring(0.082, 0.012, '#c9ccd4', 0, 0, -0.07),
+        handle,
       );
+    }
     case 'ball': {
       const r = (PROP_SHAPES.ball as { r: number }).r;
-      const band = new THREE.Mesh(new THREE.TorusGeometry(r * 0.99, 0.035, 6, 24), mat('#ffffff'));
+      const band = new THREE.Mesh(new THREE.TorusGeometry(r * 0.99, 0.03, 8, 48), mat('#ffffff'));
       const band2 = band.clone();
       band2.rotation.y = Math.PI / 2;
-      return group(sphere(r, '#e93d82', 0, 0, 0, 2), band, band2);
+      const band3 = band.clone();
+      band3.rotation.x = Math.PI / 2;
+      return group(sphere(r, '#e93d82', 0, 0, 0, 3), band, band2, band3, cylinder(0.045, 0.045, 0.02, '#22252c', 0, r, 0));
     }
     case 'gascan':
       return group(
-        cylinder(0.2, 0.2, 0.78, '#d93036', 0, -0.05, 0),
-        cylinder(0.08, 0.2, 0.1, '#d93036', 0, 0.39, 0),
-        cylinder(0.06, 0.06, 0.08, '#8b8f99', 0, 0.45, 0),
-        cylinder(0.203, 0.203, 0.14, '#ffc53d', 0, -0.02, 0),
+        // A bottle with domed shoulders, welded rings, a warning label and a valve with guard.
+        lathe([[0, -0.45], [0.17, -0.45], [0.2, -0.41], [0.2, 0.27], [0.18, 0.34], [0.12, 0.39], [0.06, 0.41], [0, 0.41]], '#d93036'),
+        ring(0.19, 0.016, '#8b1f23', 0, -0.4, 0),
+        ring(0.2, 0.012, '#8b1f23', 0, 0.24, 0),
+        cylinder(0.204, 0.204, 0.16, '#ffc53d', 0, -0.04, 0),
+        box(0.09, 0.09, 0.012, '#22252c', 0, -0.04, -0.204),
+        cylinder(0.05, 0.05, 0.06, '#8b8f99', 0, 0.43, 0),
+        ring(0.075, 0.012, '#22252c', 0, 0.48, 0),
+        box(0.15, 0.012, 0.012, '#22252c', 0, 0.48, 0),
+        box(0.012, 0.012, 0.15, '#22252c', 0, 0.48, 0),
       );
   }
 }
@@ -52,7 +75,12 @@ export function gadgetModel(id: GadgetId): THREE.Group {
   switch (id) {
     case 'boxer': {
       const { body, mouth } = toyBody('gun-boxer');
-      const fist = group(box(0.18, 0.16, 0.15, '#e5484d'), box(0.18, 0.06, 0.07, '#c93338', 0, 0.09, -0.03), box(0.07, 0.09, 0.09, '#c93338', -0.12, -0.02, 0));
+      const fist = group(
+        box(0.18, 0.16, 0.13, '#e5484d'),
+        ...[-0.063, -0.021, 0.021, 0.063].map((x) => box(0.04, 0.06, 0.07, '#c93338', x, 0.055, -0.055)),
+        box(0.07, 0.09, 0.09, '#c93338', -0.11, -0.02, -0.01),
+        box(0.15, 0.13, 0.05, '#ffffff', 0, 0, 0.085),
+      );
       fist.position.copy(mouth).z -= 0.07;
       fist.name = 'tip';
       return group(body, fist);
@@ -85,7 +113,13 @@ export function gadgetModel(id: GadgetId): THREE.Group {
     case 'banana':
       return bananaModel(0.9);
     case 'pad':
-      return group(cylinder(0.17, 0.19, 0.07, '#8e4ec6', 0, 0, -0.06, 14), cylinder(0.11, 0.11, 0.03, '#d6b3f2', 0, 0.045, -0.06, 14));
+      return group(
+        cylinder(0.17, 0.19, 0.07, '#8e4ec6', 0, 0, -0.06, 28),
+        ring(0.165, 0.018, '#d6b3f2', 0, 0.037, -0.06),
+        cylinder(0.11, 0.11, 0.03, '#d6b3f2', 0, 0.045, -0.06, 28),
+        ring(0.075, 0.008, '#8e4ec6', 0, 0.062, -0.06),
+        ...[0, 1, 2, 3].map((i) => cylinder(0.022, 0.028, 0.04, '#22252c', Math.sin(i * 1.571 + 0.785) * 0.15, -0.05, -0.06 + Math.cos(i * 1.571 + 0.785) * 0.15)),
+      );
     case 'plunger': {
       const { body, mouth } = toyBody('gun-plunger');
       const cup = along(cylinder(0.04, 0.11, 0.09, '#e5484d', 0, mouth.y, mouth.z - 0.13));
@@ -103,13 +137,26 @@ export function gadgetModel(id: GadgetId): THREE.Group {
       });
       const handle = cylinder(0.03, 0.035, 0.36, '#ffc53d', 0, 0.12, -0.06);
       handle.rotation.x = -0.35;
-      return group(handle, head, ...caps);
+      const bellows = [-0.08, -0.04, 0, 0.04, 0.08].map((x) => {
+        const fold = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.014, 8, 28), mat('#c93338'));
+        fold.rotation.y = Math.PI / 2;
+        fold.position.set(x, 0.3, -0.12);
+        return fold;
+      });
+      const grip = [-0.1, -0.06, -0.02].map((y) => {
+        const wrap = ring(0.038, 0.01, '#22252c', 0, y + 0.06, -0.06 - (y - 0.06) * 0.36);
+        wrap.rotation.x = Math.PI / 2 - 0.35;
+        return wrap;
+      });
+      return group(handle, head, ...caps, ...bellows, ...grip);
     }
     case 'glue':
       return group(
         along(cylinder(0.08, 0.1, 0.28, '#fbfaf7', 0, 0, -0.08)),
         along(cylinder(0.103, 0.103, 0.11, '#ad7f58', 0, 0, -0.06)),
+        ...[-0.12, 0, 0.055].map((z) => new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.008, 8, 28), mat('#d9d4c8')).translateZ(z)),
         along(cylinder(0.03, 0.06, 0.07, '#f76b15', 0, 0, -0.26)),
+        ...[-0.24, -0.265, -0.29].map((z) => new THREE.Mesh(new THREE.TorusGeometry(0.042, 0.007, 6, 20), mat('#c4540c')).translateZ(z)),
         along(cylinder(0.012, 0.025, 0.05, '#f76b15', 0, 0, -0.32)),
       );
     case 'gravity': {
@@ -130,15 +177,16 @@ function toyBody(name: string): { body: THREE.Mesh; mouth: THREE.Vector3 } {
 }
 
 export function bananaModel(scale = 1): THREE.Group {
+  // The empty end stands up in a curve, four strips of peel flop onto the floor.
   const g = group(
-    box(0.11, 0.05, 0.12, '#ffd53d', 0, 0.025, 0),
-    sphere(0.045, '#7a5a35', 0, 0.09, 0, 0),
-    box(0.05, 0.08, 0.05, '#ffd53d', 0, 0.06, 0),
+    tube([[0, 0.015, 0], [0.004, 0.07, -0.004], [-0.012, 0.12, -0.012]], 0.052, 0.024, '#ffd53d'),
+    sphere(0.026, '#7a5a35', -0.013, 0.126, -0.013, 0),
   );
   for (let i = 0; i < 4; i++) {
-    const peel = box(0.075, 0.022, 0.24, '#ffd53d', 0, 0.016, 0.15);
-    const tip = box(0.05, 0.018, 0.07, '#e0b020', 0, 0.026, 0.29);
-    const arm = group(peel, tip);
+    const reach = 0.27 + (i % 2) * 0.04;
+    const outside = tube([[0, 0.045, 0.02], [0, 0.03, 0.1], [0.012, 0.014, reach * 0.7], [0.03, 0.02, reach]], 0.05, 0.012, '#ffd53d', 0.34);
+    const inside = tube([[0, 0.056, 0.02], [0, 0.04, 0.1], [0.012, 0.022, reach * 0.65]], 0.03, 0.006, '#fff0b3', 0.2);
+    const arm = group(outside, inside, sphere(0.013, '#7a5a35', 0.03, 0.02, reach, 0));
     arm.rotation.y = (i * Math.PI) / 2 + 0.3;
     g.add(arm);
   }
@@ -148,14 +196,18 @@ export function bananaModel(scale = 1): THREE.Group {
 
 /** Rubber stamp, face towards -Z. */
 function stampModel(): THREE.Group {
-  const parts = [
+  const neck = lathe([[0.062, -0.06], [0.04, -0.035], [0.032, 0.02], [0.045, 0.05], [0.058, 0.058]], '#c89a63', 0, 0, -0.04);
+  neck.rotation.x = Math.PI / 2;
+  const collar = new THREE.Mesh(new THREE.TorusGeometry(0.058, 0.012, 8, 28), mat('#c9ccd4'));
+  collar.position.z = -0.1;
+  return group(
     box(0.2, 0.15, 0.05, '#22252c', 0, 0, -0.2),
     box(0.22, 0.17, 0.07, '#e93d82', 0, 0, -0.14),
-    cylinder(0.035, 0.05, 0.12, '#c89a63', 0, 0, -0.05),
-    sphere(0.075, '#c89a63', 0, 0, 0.04, 1),
-  ];
-  parts[2]!.rotation.x = Math.PI / 2;
-  return group(...parts);
+    box(0.13, 0.09, 0.012, '#ffffff', 0, 0.082, -0.14),
+    neck,
+    collar,
+    sphere(0.075, '#c89a63', 0, 0, 0.055, 1),
+  );
 }
 
 export function itemModel(kind: ItemKind): THREE.Group {
@@ -166,13 +218,18 @@ export function itemModel(kind: ItemKind): THREE.Group {
       return group(g);
     }
     case 'glueshot':
-      return group(sphere(0.13, '#f1d9a0', 0, 0, 0, 1), sphere(0.07, '#f1d9a0', 0.09, 0.05, 0.08, 0));
+      return group(
+        sphere(0.13, '#f1d9a0', 0, 0, 0, 1),
+        sphere(0.07, '#f1d9a0', 0.09, 0.05, 0.08, 0),
+        sphere(0.055, '#f1d9a0', -0.1, -0.04, 0.09, 0),
+        tube([[0, 0, 0.08], [0.01, -0.02, 0.2], [-0.01, -0.05, 0.3]], 0.07, 0.008, '#f1d9a0'),
+      );
     case 'glue': {
       const material = new THREE.MeshLambertMaterial({ color: '#d9a441', transparent: true, opacity: 0.8, depthWrite: false });
       const g = new THREE.Group();
       // A few overlapping discs make a splat instead of a perfect circle.
       for (const [x, z, r] of [[0, 0, 1.12], [0.75, 0.35, 0.5], [-0.65, 0.6, 0.42], [-0.5, -0.78, 0.45], [0.55, -0.7, 0.38]] as const) {
-        const disc = new THREE.Mesh(new THREE.CircleGeometry(r, 18), material);
+        const disc = new THREE.Mesh(new THREE.CircleGeometry(r, 32), material);
         disc.rotation.x = -Math.PI / 2;
         disc.position.set(x, 0.018 + g.children.length * 0.002, z);
         g.add(disc);
@@ -180,39 +237,62 @@ export function itemModel(kind: ItemKind): THREE.Group {
       return g;
     }
     case 'fist': {
-      const g = group(box(0.56, 0.5, 0.46, '#e5484d'), box(0.56, 0.18, 0.22, '#c93338', 0, 0.27, -0.1), box(0.2, 0.28, 0.28, '#c93338', -0.36, -0.06, 0), box(0.4, 0.38, 0.14, '#ffffff', 0, 0, 0.3));
-      for (let i = 0; i < 4; i++) {
-        const coil = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.025, 6, 14), mat('#c9ccd4'));
-        coil.position.z = 0.45 + i * 0.12;
+      const g = group(
+        box(0.56, 0.5, 0.4, '#e5484d'),
+        ...[-0.2, -0.067, 0.067, 0.2].map((x) => box(0.13, 0.2, 0.22, '#c93338', x, 0.18, -0.17)),
+        box(0.2, 0.28, 0.28, '#c93338', -0.36, -0.06, -0.02),
+        box(0.4, 0.38, 0.14, '#ffffff', 0, 0, 0.27),
+        box(0.43, 0.41, 0.04, '#c9ccd4', 0, 0, 0.33),
+      );
+      for (let i = 0; i < 6; i++) {
+        const coil = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.025, 8, 24), mat('#c9ccd4'));
+        coil.position.z = 0.42 + i * 0.09;
         g.add(coil);
       }
       return g;
     }
     case 'plunger': {
-      const cup = cylinder(0.08, 0.2, 0.17, '#e5484d', 0, 0, -0.08);
+      const cup = lathe([[0.2, -0.09], [0.19, -0.05], [0.15, 0.03], [0.09, 0.075], [0.04, 0.09]], '#e5484d', 0, 0, -0.08);
+      (cup.material as THREE.Material).side = THREE.DoubleSide;
       const stick = cylinder(0.035, 0.035, 0.34, '#c89a63', 0, 0, 0.15);
       cup.rotation.x = Math.PI / 2;
       stick.rotation.x = Math.PI / 2;
-      return group(cup, stick);
+      const lip = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.016, 8, 28), mat('#c93338'));
+      lip.position.z = -0.165;
+      return group(cup, lip, stick, sphere(0.045, '#c89a63', 0, 0, 0.32, 0));
     }
     case 'banana':
       return bananaModel(1.15);
     case 'pad': {
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.72, 0.07, 8, 28), mat('#d6b3f2', '#3c1d5a'));
-      ring.rotation.x = Math.PI / 2;
-      ring.position.y = 0.08;
-      const top = cylinder(0.62, 0.66, 0.12, '#8e4ec6', 0, 0.06, 0, 24);
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(0.72, 0.07, 10, 48), mat('#d6b3f2', '#3c1d5a'));
+      rim.rotation.x = Math.PI / 2;
+      rim.position.y = 0.08;
+      const top = cylinder(0.62, 0.66, 0.12, '#8e4ec6', 0, 0.06, 0, 40);
       top.name = 'top';
-      return group(top, ring);
+      // Springs around the cloth, like on a real trampoline.
+      const springs = Array.from({ length: 12 }, (_, i) => {
+        const spring = box(0.04, 0.03, 0.13, '#c9ccd4', 0, 0.1, 0);
+        spring.rotation.y = (i / 12) * Math.PI * 2;
+        spring.position.x = Math.sin(spring.rotation.y) * 0.65;
+        spring.position.z = Math.cos(spring.rotation.y) * 0.65;
+        return spring;
+      });
+      return group(top, rim, ...springs);
     }
     case 'puddle': {
       const water = new THREE.Mesh(
-        new THREE.CircleGeometry(1.5, 22),
+        new THREE.CircleGeometry(1.5, 40),
         new THREE.MeshLambertMaterial({ color: '#7fd0f5', transparent: true, opacity: 0.55, depthWrite: false }),
       );
       water.rotation.x = -Math.PI / 2;
       water.position.y = 0.015;
-      return group(water);
+      const splashes = [[1.35, 0.7, 0.26], [-1.5, 0.15, 0.2], [-0.5, -1.45, 0.3], [0.6, 1.55, 0.16], [1.2, -1.15, 0.13]].map(([x, z, r]) => {
+        const drop = new THREE.Mesh(new THREE.CircleGeometry(r, 24), water.material);
+        drop.rotation.x = -Math.PI / 2;
+        drop.position.set(x!, 0.017, z!);
+        return drop;
+      });
+      return group(water, ...splashes);
     }
   }
 }

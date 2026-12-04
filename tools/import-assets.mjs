@@ -2,7 +2,7 @@
 // flat-shaded, vertex-coloured triangles, already scaled and oriented for the game.
 // The game itself only needs that file; run this again after changing the list.
 //
-//   node tools/import-assets.mjs <Office Pack dir> <Ultimate Guns Pack dir> <Kenney Furniture Kit dir> <Kenney Mini Characters dir>
+//   node tools/import-assets.mjs <Office Pack dir> <Ultimate Guns Pack dir> <Kenney Furniture Kit dir> <Kenney Mini Characters dir> <Kenney City Kit Commercial dir> <Kenney City Kit Suburban dir>
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -65,7 +65,37 @@ const KENNEY = [
   school('books', 'books', [0.35, null, null]),
   school('speaker', 'speaker', [null, 0.9, null]),
   school('plantsmall', 'plantSmall2', [null, 0.4, null]),
+  school('kitchendoor', 'kitchenCabinet', [0.8, 1, 0.7]),
 ];
+
+/* Decoration without collision from both sources. Only one dimension is given; the rest follows. */
+const deco = (name, file, size, extra = {}) => ({ name, file, size, yaw: 0, ...extra });
+const wide = (w) => [w, null, null];
+const high = (h) => [null, h, null];
+const OFFICE_DECO = [
+  deco('airvent', 'Air Vent/AirVent.obj', wide(0.7), { yaw: 90 }),
+  deco('officefan', 'Ceiling Fan/Ceiling Fan.fbx', wide(1.6)),
+  deco('trophy', 'Trophy/Trophy_01.obj', high(0.4)),
+  deco('cctv', 'CCTV Camera/cam6.obj', high(0.32)),
+  deco('binder', 'Binder/Binder.obj', high(0.32)),
+  deco('bookstack', 'Book Stack/model.obj', high(0.22), { space: 'srgb' }),
+  deco('stapler', 'Stapler/Stapler.obj', [null, null, 0.2]),
+  deco('papers', 'Various Stacks of Paper/model.obj', wide(0.5), { space: 'srgb' }),
+  deco('paperstack', 'Small Stack of Paper/model.obj', wide(0.3), { space: 'srgb' }),
+  deco('pens', 'Pens/Pens.obj', wide(0.28)),
+  deco('briefcase', 'Briefcase/Briefcase.obj', high(0.34)),
+];
+const kit = (name, file, size, extra = {}) => school(name, file, size, extra);
+
+/* Kenney "City Kit" (CC0): the skyline outside. Normalised to a height of one. */
+const city = (name, file) => ({ name, file: `Models/OBJ format/${file}.obj`, size: [null, 1, null], yaw: 0 });
+const CITY = [
+  ...['a', 'b', 'c', 'd', 'e'].map((k) => city(`city-tower-${k}`, `building-skyscraper-${k}`)),
+  ...['a', 'b', 'c', 'd', 'e', 'f'].map((k) => city(`city-block-${k}`, `low-detail-building-${k}`)),
+  city('city-block-g', 'low-detail-building-wide-a'),
+  city('city-block-h', 'low-detail-building-wide-b'),
+];
+const TREES = [city('tree-large', 'tree-large'), city('tree-small', 'tree-small')];
 
 /*
  * The gun meshes only serve as bodies for slapstick gadgets: they are repainted in
@@ -160,8 +190,9 @@ function readMtl(path) {
     else if (key === 'Kd' && current) current.rgb = rest.slice(0, 3).map(Number);
     else if (key === 'map_Kd' && current) {
       const file = rest.join(' ').split(/[\\/]/).pop();
-      const texture = join(dirname(path), file);
-      if (file.toLowerCase().endsWith('.png') && existsSync(texture)) current.sample = readPng(texture);
+      // Only the file name counts, so a pack cannot point anywhere else.
+      const texture = [join(dirname(path), file), join(dirname(path), 'Textures', file)].find((candidate) => existsSync(candidate));
+      if (file.toLowerCase().endsWith('.png') && texture) current.sample = readPng(texture);
     }
   }
   return materials;
@@ -170,6 +201,25 @@ function readMtl(path) {
 const linearToSrgb = (v) => (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055);
 const byte = (v) => Math.max(0, Math.min(255, Math.round(v * 255)));
 const hexBytes = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+
+/* Needs the Kenney helper above, so it is listed here. */
+const KENNEY_DECO = [
+  kit('microwave', 'kitchenMicrowave', [0.55, null, null]),
+  kit('espresso', 'kitchenCoffeeMachine', [null, 0.4, null]),
+  kit('blender', 'kitchenBlender', [null, 0.4, null]),
+  kit('mouse', 'computerMouse', [0.09, null, null]),
+  kit('pottedplant', 'pottedPlant', [null, 0.85, null]),
+  kit('succulent', 'plantSmall1', [null, 0.3, null]),
+  kit('fern', 'plantSmall3', [null, 0.34, null]),
+  kit('floorlamp', 'lampRoundFloor', [null, 1.7, null]),
+  kit('tablelamp', 'lampRoundTable', [null, 0.45, null]),
+  kit('sidetable', 'sideTable', [0.8, null, null]),
+  kit('television', 'televisionModern', [1.8, null, null]),
+  kit('radio', 'radio', [0.45, null, null]),
+  kit('openbox', 'cardboardBoxOpen', [0.55, null, null]),
+  kit('rug-round', 'rugRound', [3, null, null]),
+  kit('rug-soft', 'rugRounded', [3, null, null]),
+];
 
 /** Returns flat arrays of positions and sRGB colour bytes, three vertices per triangle. */
 function load(dir, entry) {
@@ -350,9 +400,9 @@ function encode(entry, { positions, colors }) {
   };
 }
 
-const [officeDir, gunsDir, kenneyDir, figureDir] = process.argv.slice(2);
-if (!officeDir || !gunsDir || !kenneyDir || !figureDir) {
-  console.error('usage: node tools/import-assets.mjs <office pack dir> <guns pack dir> <kenney furniture kit dir> <kenney mini characters dir>');
+const [officeDir, gunsDir, kenneyDir, figureDir, cityDir, suburbDir] = process.argv.slice(2);
+if (!officeDir || !gunsDir || !kenneyDir || !figureDir || !cityDir || !suburbDir) {
+  console.error('usage: node tools/import-assets.mjs <office pack> <guns pack> <furniture kit> <mini characters> <city kit commercial> <city kit suburban>');
   process.exit(1);
 }
 
@@ -366,7 +416,9 @@ function add(entry, triangles) {
   offset += positions.length + colors.length;
   console.log(`${entry.name.padEnd(24)} ${String(meta.count / 3).padStart(6)} triangles  ${meta.size.join(' × ')}`);
 }
-for (const [dir, list] of [[officeDir, OFFICE], [gunsDir, GUNS], [kenneyDir, KENNEY]]) {
+for (const [dir, list] of [
+  [officeDir, OFFICE], [officeDir, OFFICE_DECO], [gunsDir, GUNS], [kenneyDir, KENNEY], [kenneyDir, KENNEY_DECO], [cityDir, CITY], [suburbDir, TREES],
+]) {
   for (const entry of list) add(entry, load(dir, entry));
 }
 for (const [figure, file] of Object.entries(FIGURES)) {

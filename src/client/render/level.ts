@@ -1,51 +1,195 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { Decoration, GameMap, Material } from '../../shared/maps/types.ts';
+import type { Decoration, GameMap, MapBox, Material } from '../../shared/maps/types.ts';
 import { makeRandom } from '../../shared/math.ts';
 import { model, modelGeometry } from './assets.ts';
 import { bake, box, cylinder, disposeTree, group, mat, painted, textTexture } from './build.ts';
 import { coffeeModel, itemModel } from './models.ts';
+import { shadedBox, solidLookup } from './shading.ts';
+import { skyline } from './skyline.ts';
+import { surface } from './surfaces.ts';
 
 const COLORS: Record<Material, string> = {
-  floor: '#d9cfc0', carpet: '#8fa6b8', wall: '#f1ece2', trim: '#4d5566', desk: '#e8d2ac', partition: '#6f9fb0',
+  floor: '#ddd6c9', carpet: '#8fa6b8', wall: '#f4f0e8', trim: '#4d5566', desk: '#e8d2ac', partition: '#6f9fb0',
   stair: '#c7b49a', ceiling: '#f6f3ec', counter: '#dfe3e6', rack: '#2f3542', metal: '#9aa0ab', hazard: '#ffc53d',
   terrace: '#b7bcc4', wood: '#b9845a', sofa: '#e0795a', accent: '#30a46c', court: '#d9a566', mat: '#3f7fd1', line: '#ffffff',
 };
 
-/** Office carpet tiles, generated so no image assets are needed. */
-function tileTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 128;
-  const c = canvas.getContext('2d')!;
-  const random = makeRandom(4);
-  for (let x = 0; x < 2; x++) {
-    for (let y = 0; y < 2; y++) {
-      c.fillStyle = (x + y) % 2 ? '#f4f4f4' : '#ffffff';
-      c.fillRect(x * 64, y * 64, 64, 64);
+/** How round the edges are. Floors and ceilings are made of slabs that must stay seamless. */
+const BEVEL: Partial<Record<Material, number>> = {
+  wall: 0.02, trim: 0.035, partition: 0.04, wood: 0.035, mat: 0.08, counter: 0.03, sofa: 0.1, accent: 0.07, rack: 0.03, metal: 0.03,
+};
+
+/** Visual trim: skirting boards, window sills, worktops and rails. None of it collides. */
+function trims(boxes: readonly MapBox[]): MapBox[] {
+  const extra: MapBox[] = [];
+  const around = (b: MapBox, mat: Material, y0: number, y1: number, out: number) =>
+    extra.push({ mat, x0: b.x0 - out, x1: b.x1 + out, y0, y1, z0: b.z0 - out, z1: b.z1 + out });
+  for (const b of boxes) {
+    if (b.hidden) continue;
+    const height = b.y1 - b.y0;
+    if (b.mat === 'wall') {
+      // Facade sills are low walls; everything tall that stands on a floor gets a skirting.
+      if (b.y0 === 0 && height < 0.5) around(b, 'ceiling', b.y1 - 0.05, b.y1 + 0.004, 0.05);
+      else if (b.y0 === 0) around(b, 'trim', 0, 0.13, 0.025);
+      // Room dividers get door frames and a capping.
+      if (b.y0 === 0 && b.y1 > 3 && b.y1 < 3.5) {
+        const alongX = b.x1 - b.x0 > b.z1 - b.z0;
+        for (const end of alongX ? [b.x0, b.x1] : [b.z0, b.z1]) {
+          extra.push(alongX
+            ? { mat: 'metal', x0: end - 0.045, x1: end + 0.045, y0: 0, y1: b.y1, z0: b.z0 - 0.025, z1: b.z1 + 0.025 }
+            : { mat: 'metal', x0: b.x0 - 0.025, x1: b.x1 + 0.025, y0: 0, y1: b.y1, z0: end - 0.045, z1: end + 0.045 });
+        }
+        around(b, 'metal', b.y1 - 0.06, b.y1 + 0.006, 0.022);
+      }
+    } else if (b.mat === 'counter') around(b, 'trim', b.y1 - 0.07, b.y1 + 0.004, 0.04);
+    else if (b.mat === 'partition') {
+      around(b, 'metal', b.y1 - 0.05, b.y1 + 0.004, 0.015);
+      around(b, 'metal', 0, 0.07, 0.015);
+    } else if (b.mat === 'trim' && b.y0 === 0 && height > 2.5 && b.x1 - b.x0 < 0.5 && b.z1 - b.z0 < 0.5) {
+      // Foot and head of the pillars.
+      around(b, 'metal', 0, 0.14, 0.06);
+      around(b, 'metal', b.y1 - 0.16, b.y1, 0.06);
+    } else if (b.mat === 'metal' && b.y0 === 0 && height < 1) around(b, 'trim', b.y1 - 0.02, b.y1 + 0.05, 0.035);
+    else if (b.mat === 'rack') {
+      for (const x of [b.x0, b.x1]) {
+        for (const z of [b.z0, b.z1]) extra.push({ mat: 'metal', x0: x - 0.035, x1: x + 0.035, y0: b.y0, y1: b.y1 + 0.02, z0: z - 0.035, z1: z + 0.035 });
+      }
+    } else if (b.mat === 'wood' && b.y0 === 0 && b.y1 === 0.9) {
+      // Grooves of a vaulting box.
+      for (const y of [0.3, 0.6]) around(b, 'trim', y - 0.012, y + 0.012, 0.004);
     }
+    else if (b.mat === 'stair') around(b, 'trim', b.y1 - 0.04, b.y1 + 0.003, 0.004);
   }
-  for (let i = 0; i < 700; i++) {
-    c.fillStyle = `rgba(0,0,0,${random() * 0.06})`;
-    c.fillRect(random() * 128, random() * 128, 2, 2);
-  }
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
+  return extra;
 }
 
-/** World-space UVs so tiles keep their size on every box. */
-function worldUv(geometry: THREE.BufferGeometry, tile: number): void {
+/** Frame around one pane, relative to its centre. Balustrades get a handrail. */
+function paneFrame(pane: { x0: number; x1: number; y0: number; y1: number; z0: number; z1: number }): THREE.BufferGeometry {
+  const alongX = pane.x1 - pane.x0 > pane.z1 - pane.z0;
+  const width = alongX ? pane.x1 - pane.x0 : pane.z1 - pane.z0;
+  const height = pane.y1 - pane.y0;
+  const depth = (alongX ? pane.z1 - pane.z0 : pane.x1 - pane.x0) + 0.035;
+  const bar = (w: number, h: number, x: number, y: number, d = depth) => new THREE.BoxGeometry(w, h, d).translate(x, y, 0);
+  const parts = [
+    bar(width, 0.045, 0, height / 2 - 0.022), bar(width, 0.045, 0, -height / 2 + 0.022),
+    bar(0.045, height, -width / 2 + 0.022, 0), bar(0.045, height, width / 2 - 0.022, 0),
+  ];
+  if (height > 2.5) parts.push(bar(width, 0.035, 0, height * 0.22));
+  else if (height <= 1.1) parts.push(bar(width, 0.045, 0, height / 2 + 0.012, 0.095));
+  const merged = mergeGeometries(parts);
+  if (!alongX) merged.rotateY(Math.PI / 2);
+  for (const part of parts) part.dispose();
+  return merged;
+}
+
+/** Walls of a bottomless hole, fading into the dark. */
+function pit(d: Decoration): THREE.Mesh {
+  const tiled = surface('terrace')!;
+  const geometry = new THREE.BoxGeometry(d.w!, d.h!, d.d!, 4, 8, 4);
   const position = geometry.getAttribute('position');
   const normal = geometry.getAttribute('normal');
   const uv = geometry.getAttribute('uv');
+  const colors = new Float32Array(position.count * 3);
   for (let i = 0; i < position.count; i++) {
-    const nx = Math.abs(normal.getX(i));
-    const ny = Math.abs(normal.getY(i));
-    const u = nx > 0.5 ? position.getZ(i) : position.getX(i);
-    const v = ny > 0.5 ? position.getZ(i) : position.getY(i);
-    uv.setXY(i, u / tile, v / tile);
+    const side = Math.abs(normal.getX(i)) > 0.5;
+    uv.setXY(i, (side ? position.getZ(i) : position.getX(i)) / tiled.size, (Math.abs(normal.getY(i)) > 0.5 ? position.getZ(i) : position.getY(i)) / tiled.size);
+    colors.fill(0.12 + 0.88 * Math.max(0, position.getY(i) / d.h! + 0.5) ** 2, i * 3, i * 3 + 3);
   }
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  // Seen from inside only.
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshLambertMaterial({ color: d.color ?? '#9aa0ab', map: tiled.texture, vertexColors: true, side: THREE.BackSide }));
+  // The upper edge sits right under the floor slabs.
+  mesh.position.set(d.x, -0.5 - d.h! / 2, d.z);
+  return mesh;
+}
+
+/** A round ventilation duct with flanges, hanging under the ceiling. */
+function duct(d: Decoration): THREE.Group {
+  const length = d.w!;
+  const pipe = cylinder(0.24, 0.24, length, '#c3c8cf');
+  pipe.rotation.z = Math.PI / 2;
+  const parts: THREE.Object3D[] = [pipe];
+  for (let x = -length / 2 + 0.6; x < length / 2; x += 2.4) {
+    const flange = cylinder(0.275, 0.275, 0.09, '#9aa0ab', x, 0, 0);
+    flange.rotation.z = Math.PI / 2;
+    parts.push(flange, box(0.05, 0.5, 0.05, '#9aa0ab', x + 0.8, 0.35, 0));
+  }
+  const g = bake(group(...parts));
+  g.position.set(d.x, d.y, d.z);
+  g.rotation.y = d.yaw ?? 0;
+  return g;
+}
+
+/** A framed poster with a few lines of text. */
+function poster(d: Decoration): THREE.Mesh {
+  const width = 256;
+  const height = Math.round((width * d.h!) / d.w!);
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const c = canvas.getContext('2d')!;
+  c.fillStyle = '#2b2f38';
+  c.fillRect(0, 0, width, height);
+  c.fillStyle = '#fbf8f0';
+  c.fillRect(9, 9, width - 18, height - 18);
+  c.fillStyle = d.color ?? '#4a7fb5';
+  c.fillRect(20, 20, width - 40, height - 40);
+  c.fillStyle = 'rgba(255,255,255,0.18)';
+  c.beginPath();
+  c.arc(width * 0.72, height * 0.26, width * 0.2, 0, Math.PI * 2);
+  c.fill();
+  const lines = (d.text ?? '').split('\n');
+  let size = 44;
+  const font = () => `800 ${size}px Inter, system-ui, sans-serif`;
+  c.font = font();
+  while (size > 12 && Math.max(...lines.map((l) => c.measureText(l).width)) > width - 60) {
+    size -= 2;
+    c.font = font();
+  }
+  c.fillStyle = '#ffffff';
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  lines.forEach((line, i) => c.fillText(line, width / 2, height * 0.58 + (i - (lines.length - 1) / 2) * size * 1.2));
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 8;
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(d.w!, d.h!), new THREE.MeshLambertMaterial({ map: texture, emissive: '#262626' }));
+  mesh.position.set(d.x, d.y, d.z);
+  mesh.rotation.y = d.yaw ?? 0;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+/** Status lights on the server racks. */
+function rackLights(boxes: readonly MapBox[]): THREE.InstancedMesh {
+  const random = makeRandom(23);
+  const racks = boxes.filter((b) => b.mat === 'rack');
+  const rows = 8;
+  const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial(), racks.length * rows * 2 * 3);
+  const matrix = new THREE.Matrix4();
+  const color = new THREE.Color();
+  let i = 0;
+  for (const r of racks) {
+    const width = r.x1 - r.x0;
+    for (const z of [r.z0 - 0.005, r.z1 + 0.005]) {
+      for (let row = 0; row < rows; row++) {
+        const y = r.y0 + ((row + 0.6) / rows) * (r.y1 - r.y0);
+        // A dark slot with two small lamps.
+        matrix.makeScale(width * 0.8, 0.06, 0.012);
+        matrix.setPosition(r.x0 + width / 2, y, z);
+        mesh.setMatrixAt(i, matrix);
+        mesh.setColorAt(i++, color.set('#161a22'));
+        for (let lamp = 0; lamp < 2; lamp++) {
+          matrix.makeScale(0.035, 0.03, 0.02);
+          matrix.setPosition(r.x0 + width * (0.18 + lamp * 0.07), y, z);
+          mesh.setMatrixAt(i, matrix);
+          mesh.setColorAt(i++, color.set(random() < 0.7 ? '#4dff9a' : random() < 0.5 ? '#ffb02e' : '#4cc3ff'));
+        }
+      }
+    }
+  }
+  return mesh;
 }
 
 export class Level {
@@ -57,39 +201,38 @@ export class Level {
 
   constructor(scene: THREE.Scene, map: GameMap) {
     scene.add(this.root);
-    const tiles = tileTexture();
+    const solid = solidLookup(map.boxes);
+    const surfaces = new Map<Material, ReturnType<typeof surface>>();
     const byMaterial = new Map<Material, THREE.BufferGeometry[]>();
-    for (const b of map.boxes) {
+    for (const b of [...map.boxes, ...trims(map.boxes)]) {
       if (b.hidden) continue;
-      const g = new THREE.BoxGeometry(b.x1 - b.x0, b.y1 - b.y0, b.z1 - b.z0);
-      g.translate((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, (b.z0 + b.z1) / 2);
-      worldUv(g, 2.4);
+      if (!surfaces.has(b.mat)) surfaces.set(b.mat, surface(b.mat));
       let list = byMaterial.get(b.mat);
       if (!list) byMaterial.set(b.mat, (list = []));
-      list.push(g);
+      list.push(shadedBox(b, solid, surfaces.get(b.mat)?.size ?? 1, BEVEL[b.mat] ?? 0));
     }
     for (const [name, geometries] of byMaterial) {
-      const tiled = name === 'floor' || name === 'carpet' || name === 'terrace' || name === 'court';
       const material = new THREE.MeshLambertMaterial({
-        color: map.colors[name] ?? COLORS[name], map: tiled ? tiles : null, flatShading: true,
+        color: map.colors[name] ?? COLORS[name], map: surfaces.get(name)?.texture ?? null, vertexColors: true,
         // The ceiling is lit from below only, give it a base brightness.
-        emissive: name === 'ceiling' ? '#77746c' : name === 'carpet' ? '#34424c' : '#000000',
+        emissive: name === 'ceiling' ? '#4a4a48' : name === 'wall' ? '#1c1b19' : name === 'carpet' ? '#1c242c' : '#000000',
       });
       const merged = new THREE.Mesh(mergeGeometries(geometries), material);
       // The ceiling must not block the sun, or the whole office would be dark.
-      merged.castShadow = name !== 'ceiling' && name !== 'wall';
+      merged.castShadow = !['ceiling', 'wall', 'floor', 'court', 'terrace', 'line', 'hazard'].includes(name);
       merged.receiveShadow = true;
       this.root.add(merged);
       for (const g of geometries) g.dispose();
     }
+    this.root.add(rackLights(map.boxes));
 
     const glass = new THREE.MeshLambertMaterial({ color: '#bfe9ff', transparent: true, opacity: 0.2, depthWrite: false, side: THREE.DoubleSide });
-    const edge = new THREE.LineBasicMaterial({ color: '#e8f8ff', transparent: true, opacity: 0.7 });
+    const frame = new THREE.MeshLambertMaterial({ color: '#b4bcc9', flatShading: true });
     for (const pane of map.glass) {
       const g = new THREE.BoxGeometry(pane.x1 - pane.x0, pane.y1 - pane.y0, pane.z1 - pane.z0);
       const m = new THREE.Mesh(g, glass);
       m.position.set((pane.x0 + pane.x1) / 2, (pane.y0 + pane.y1) / 2, (pane.z0 + pane.z1) / 2);
-      m.add(new THREE.LineSegments(new THREE.EdgesGeometry(g), edge));
+      m.add(new THREE.Mesh(paneFrame(pane), frame));
       this.root.add(m);
       this.panes[pane.glass] = m;
     }
@@ -107,7 +250,9 @@ export class Level {
     for (const spot of map.mystery) {
       const cube = box(0.55, 0.55, 0.55, '#ffc53d');
       cube.material = mat('#ffc53d', '#6b4a00');
-      cube.add(new THREE.LineSegments(new THREE.EdgesGeometry(cube.geometry), new THREE.LineBasicMaterial({ color: '#fff3c4' })));
+      for (let corner = 0; corner < 8; corner++) {
+        cube.add(box(0.11, 0.11, 0.11, '#fff3c4', corner & 1 ? 0.23 : -0.23, corner & 2 ? 0.23 : -0.23, corner & 4 ? 0.23 : -0.23));
+      }
       // The question mark floats in front of every side.
       for (let side = 0; side < 4; side++) {
         const face = new THREE.Mesh(new THREE.PlaneGeometry(0.4 * mark.aspect, 0.4), new THREE.MeshBasicMaterial({ map: mark.texture, transparent: true }));
@@ -133,7 +278,12 @@ export class Level {
   private furnish(decorations: Decoration[]): void {
     const parts = decorations.filter((d) => d.kind === 'model').map((d) => {
       const geometry = modelGeometry(d.model!);
+      geometry.rotateX(d.pitch ?? 0);
       geometry.rotateY(d.yaw ?? 0);
+      if (d.stand) {
+        geometry.computeBoundingBox();
+        geometry.translate(0, -geometry.boundingBox!.min.y, 0);
+      }
       if (d.w !== undefined) {
         geometry.computeBoundingBox();
         const size = geometry.boundingBox!.getSize(new THREE.Vector3());
@@ -152,14 +302,21 @@ export class Level {
 
   private decorate(d: Decoration): void {
     if (d.kind === 'lamp') {
-      const lamp = box(2.2, 0.06, 0.5, '#ffffff', d.x, d.y, d.z);
-      lamp.material = mat('#ffffff', '#fff2cf');
-      lamp.castShadow = false;
-      this.root.add(lamp);
-    } else if (d.kind === 'rug') {
-      const rug = box(d.w!, 0.012, d.d!, '#b8576a', d.x, d.y, d.z);
-      rug.castShadow = false;
-      this.root.add(rug);
+      const frame = box(2.32, 0.07, 0.62, '#c9ccd2', d.x, d.y + 0.01, d.z);
+      frame.castShadow = false;
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.04, 0.5), new THREE.MeshBasicMaterial({ color: '#fffdf2' }));
+      lamp.position.set(d.x, d.y - 0.03, d.z);
+      this.root.add(frame, lamp);
+    } else if (d.kind === 'beam') {
+      const beam = box(d.w!, d.h!, d.d!, '#d9d4ca', d.x, d.y, d.z);
+      beam.castShadow = false;
+      this.root.add(beam);
+    } else if (d.kind === 'duct') {
+      this.root.add(duct(d));
+    } else if (d.kind === 'pit') {
+      this.root.add(pit(d));
+    } else if (d.kind === 'poster') {
+      this.root.add(poster(d));
     } else if (d.kind === 'whiteboard') {
       const board = model('whiteboard', d.x, d.y, d.z);
       board.rotation.y = Math.PI / 2;
@@ -187,41 +344,20 @@ export class Level {
       const rim = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.035, 6, 20), mat('#f76b15'));
       rim.rotation.x = Math.PI / 2;
       rim.position.set(0, -0.3, 0.38);
-      const hoop = group(box(1.5, 1, 0.08, '#ffffff'), box(0.55, 0.4, 0.09, '#e5484d'), box(0.45, 0.3, 0.095, '#ffffff'), rim);
+      const net = new THREE.Mesh(new THREE.CylinderGeometry(0.29, 0.17, 0.38, 14, 4, true), new THREE.MeshBasicMaterial({ color: '#f2f2f2', wireframe: true }));
+      net.position.set(0, -0.5, 0.38);
+      const hoop = group(box(1.5, 1, 0.08, '#ffffff'), box(0.55, 0.4, 0.09, '#e5484d'), box(0.45, 0.3, 0.095, '#ffffff'), box(0.12, 0.06, 0.12, '#f76b15', 0, -0.3, 0.07), rim, net);
       hoop.position.set(d.x, d.y, d.z);
       hoop.rotation.y = d.yaw ?? 0;
       this.root.add(hoop);
     } else if (d.kind === 'city') {
-      this.city(d);
+      this.root.add(skyline(d.y));
+      this.tower(d);
     }
   }
 
-  /** A city far below makes the drop readable. */
-  private city(d: Decoration): void {
-    const random = makeRandom(11);
-    const count = 420;
-    const geometry = new THREE.BoxGeometry(1, 1, 1);
-    geometry.translate(0, 0.5, 0);
-    const towers = new THREE.InstancedMesh(geometry, new THREE.MeshLambertMaterial(), count);
-    const matrix = new THREE.Matrix4();
-    const color = new THREE.Color();
-    const palette = ['#8fa3bd', '#a9b8cc', '#c4b8a8', '#7e93ad', '#b9c6d4', '#d3c3b0'];
-    for (let i = 0; i < count; i++) {
-      const angle = random() * Math.PI * 2;
-      const radius = 38 + random() * 180;
-      // Distant towers may rise above our floor, which gives the windows a skyline.
-      const height = 12 + random() * random() * (radius > 80 ? 105 : 40);
-      matrix.makeScale(5 + random() * 9, height, 5 + random() * 9);
-      matrix.setPosition(Math.cos(angle) * radius, d.y, Math.sin(angle) * radius);
-      towers.setMatrixAt(i, matrix);
-      towers.setColorAt(i, color.set(palette[i % palette.length]!));
-    }
-    this.root.add(towers);
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(900, 900), new THREE.MeshLambertMaterial({ color: '#7f8b76' }));
-    ground.rotation.x = -Math.PI / 2;
-    ground.position.y = d.y;
-    this.root.add(ground);
-    // Our own tower underneath the office.
+  /** Our own tower underneath the arena. */
+  private tower(d: Decoration): void {
     const width = d.w!;
     const depth = d.d!;
     this.root.add(box(width, 58, depth, '#6c7d96', 0, -30, 0));
@@ -254,6 +390,7 @@ export class Level {
   dispose(): void {
     // Arenas can change every round, so textures must not pile up.
     this.root.traverse((o) => {
+      if (o instanceof THREE.InstancedMesh) o.dispose();
       if (!(o instanceof THREE.Mesh)) return;
       for (const material of [o.material].flat() as THREE.MeshBasicMaterial[]) {
         material.map?.dispose();

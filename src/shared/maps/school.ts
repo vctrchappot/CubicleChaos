@@ -83,10 +83,15 @@ function build(): GameMap {
       m.prop('chair', x - 1.25, 0, z, -Math.PI / 2);
     }
     m.model('books', x, 0.87, -13);
+    m.stand('paperstack', x - 0.2, 0.75, -8.9, 0.3);
+    m.stand('pens', x + 0.4, 0.75, -13.1, 0.8);
     m.model('laptop', x, 0.89, -8.8, Math.PI / 2);
   }
   m.furniture('teacherdesk', 'wood', 16.5, 17.5, 0, 0.8, -12, -9.8, Math.PI / 2);
   m.prop('monitor', 17, 0.8, -10.5, Math.PI / 2);
+  m.stand('tablelamp', 17, 0.8, -11.7);
+  m.stand('bookstack', 17, 0.8, -10);
+  for (const [x, yaw] of [[12.5, 0], [13.2, 0.2], [13.9, -0.2]] as const) m.stand('trophy', x, 2, -15.75, yaw + Math.PI / 2);
   m.prop('chair', 18.3, 0, -10.9, Math.PI / 2);
   m.furniture('bigshelf', 'wood', 12, 14.4, 0, 2, -16, -15.5, Math.PI);
   m.map.decorations.push({ kind: 'whiteboard', x: 21.9, y: 1.8, z: -10.5, w: 0.05, h: 1.7, d: 3.4, text: 'HAUSAUFGABEN: KEINE' });
@@ -110,6 +115,9 @@ function build(): GameMap {
   m.furniture('fridge', 'metal', 20.9, 21.8, 0, 1.9, 15, 15.8);
   m.furniture('vending', 'counter', -3.8, -2.6, 0, 2.2, 14.4, 15.8);
   m.prop('coffeemaker', 17, 1, 13.8);
+  m.stand('blender', 18.4, 1, 13.8, Math.PI);
+  m.stand('espresso', 19.2, 1, 13.8, Math.PI);
+  m.stand('microwave', 20.2, 1, 13.8, Math.PI);
   m.prop('cooler', 15, 0, 15);
   m.prop('plant', 21, 0, 6);
   m.prop('bin', 14.5, 0, 6);
@@ -120,7 +128,7 @@ function build(): GameMap {
   m.box('sofa', 7, 9.6, 0, 0.5, -0.2, 0.8).hidden = true;
   m.box('sofa', 7, 9.6, 0.5, 1, -0.2, 0.1).hidden = true;
   m.map.decorations.push({ kind: 'model', model: 'staffsofa', yaw: Math.PI, x: 8.3, y: 0.5, z: 0.3, w: 2.6, h: 1, d: 1 });
-  m.map.decorations.push({ kind: 'rug', x: 8.3, y: 0.005, z: 1.2, w: 4.2, d: 3.4 });
+  m.map.decorations.push({ kind: 'model', model: 'rug-soft', x: 8.3, y: 0.008, z: 1.2, w: 4.4, h: 0.016, d: 3.2 });
   m.box('carpet', 0, 17, UP - 0.3, UP, -4.85, -1.8);
   m.stairs(17, 21, -4.85, -2.2, UP, '-x');
   m.glassRow('x', 0, 5, -1.86, UP, UP + 1, 2.5, 0.12);
@@ -138,6 +146,29 @@ function build(): GameMap {
   m.furniture('bench', 'wood', -21.9, -21.4, UP, UP + 0.5, 1, 3, -Math.PI / 2);
   m.prop('cooler', -21.4, UP, -11);
   m.prop('ball', -20, UP, -2);
+
+  // Walls: posters on both sides of the gym wall and along the rooms.
+  m.poster(-4.17, 2.1, -13.5, -Math.PI / 2, 'SPORTTAG\nFREITAG', '#e5484d', 1.4, 1.5);
+  m.poster(-4.17, 2.1, 5.2, -Math.PI / 2, 'ERST\nAUFWÄRMEN', '#30a46c');
+  m.poster(-4.17, 2.1, -5.2, -Math.PI / 2, 'FAIR\nPLAY?', '#4a7fb5');
+  m.poster(-3.83, 2.1, 13.5, Math.PI / 2, 'MENÜ HEUTE:\nÜBERRASCHUNG', '#e0795a', 1.4, 1.2);
+  m.poster(-3.83, 2.1, -13.5, Math.PI / 2, 'E = mc²\n(ungefähr)', '#8e4ec6', 1.4, 1.2);
+  m.poster(-1.5, 2.1, -5.17, Math.PI, 'LESEN\nBILDET', '#4a7fb5');
+  m.poster(18.5, 2.1, -5.17, Math.PI, 'KAUGUMMI\nVERBOTEN', '#e5484d');
+  m.poster(-1.5, 2.1, -4.83, 0, 'HAUSORDNUNG\n§1 Nicht rennen\n§2 Siehe §1', '#2f3542', 1.4, 1.5);
+  m.poster(10, 2.1, -4.83, 0, 'THEATER-AG\nsucht Bäume', '#30a46c', 1.4, 1.2);
+  m.poster(19, 2.1, 4.83, Math.PI, 'FUNDSACHEN\n1 Turnschuh', '#e0795a', 1.3, 1.2);
+  m.poster(14.5, 2.1, 4.83, Math.PI, 'SCHULCHOR\nleider laut', '#8e4ec6', 1.3, 1.2);
+  m.poster(19, 2.1, 5.17, 0, 'TELLER\nZURÜCKBRINGEN', '#4a7fb5', 1.6, 1);
+  m.map.decorations.push({ kind: 'model', model: 'television', x: 8.5, y: 2.25, z: 5.34, yaw: Math.PI });
+  for (const [x, z] of [[21.55, -15.55], [21.55, 15.5], [-3.5, -15.55]] as const) m.stand('pottedplant', x, 0, z);
+  m.stand('openbox', -4.55, 0, 14.4, 0.4);
+  for (const [x, z, yaw] of [[-21.82, -15.82, 0], [21.82, 15.82, Math.PI], [21.82, -15.82, 0]] as const) m.model('cctv', x, 6.5, z, yaw);
+  for (const x of [-16, -8]) m.stand('officefan', x, CEIL - 0.7, 0);
+  for (const [x, z] of [[-12, -3], [4, -9], [14, 11], [8, 1]] as const) m.map.decorations.push({ kind: 'model', model: 'airvent', x, y: CEIL - 0.03, z, pitch: Math.PI / 2 });
+
+  m.roof(22, CEIL, [-12.8, -2.6, 3.4, 13], -15.45);
+  m.pit(-15, -9, -3, 3, '#7fc4e0');
 
   // Trampolines.
   m.map.pads.push({ x: -17.5, y: 0, z: -2, radius: 0.9, speed: 15 });

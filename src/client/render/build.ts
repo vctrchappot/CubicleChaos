@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 /* Shared helpers for building the low-poly models out of primitives. */
@@ -20,14 +21,51 @@ function mesh(geometry: THREE.BufferGeometry, material: THREE.Material, x: numbe
   return m;
 }
 
+/** A box with bevelled edges, which catch the light and look less like a placeholder. */
 export const box = (w: number, h: number, d: number, color: string, x = 0, y = 0, z = 0): THREE.Mesh =>
-  mesh(new THREE.BoxGeometry(w, h, d), mat(color), x, y, z);
+  mesh(new RoundedBoxGeometry(w, h, d, 2, Math.min(0.045, Math.min(w, h, d) * 0.25)), mat(color), x, y, z);
 
-export const cylinder = (rTop: number, rBottom: number, h: number, color: string, x = 0, y = 0, z = 0, segments = 10): THREE.Mesh =>
+export const cylinder = (rTop: number, rBottom: number, h: number, color: string, x = 0, y = 0, z = 0, segments = 22): THREE.Mesh =>
   mesh(new THREE.CylinderGeometry(rTop, rBottom, h, segments), mat(color), x, y, z);
 
 export const sphere = (r: number, color: string, x = 0, y = 0, z = 0, detail = 1): THREE.Mesh =>
-  mesh(new THREE.IcosahedronGeometry(r, detail), mat(color), x, y, z);
+  mesh(new THREE.IcosahedronGeometry(r, detail + 2), mat(color), x, y, z);
+
+/** A ring lying flat around the Y axis, for rims, threads and seams. */
+export function ring(radius: number, tube: number, color: string, x = 0, y = 0, z = 0): THREE.Mesh {
+  const m = mesh(new THREE.TorusGeometry(radius, tube, 8, 28), mat(color), x, y, z);
+  m.rotation.x = Math.PI / 2;
+  return m;
+}
+
+/** A body of revolution around the Y axis from [radius, height] pairs. */
+export const lathe = (profile: readonly (readonly [number, number])[], color: string, x = 0, y = 0, z = 0): THREE.Mesh =>
+  mesh(new THREE.LatheGeometry(profile.map(([r, h]) => new THREE.Vector2(r, h)), 28), mat(color), x, y, z);
+
+/**
+ * A bent tube through the points whose thickness runs from `from` to `to`.
+ * `flat` squashes the cross-section vertically.
+ */
+export function tube(points: readonly (readonly [number, number, number])[], from: number, to: number, color: string, flat = 1): THREE.Mesh {
+  const curve = new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p)));
+  const segments = 14;
+  const around = 8;
+  const geometry = new THREE.TubeGeometry(curve, segments, 1, around);
+  const position = geometry.getAttribute('position');
+  const vertex = new THREE.Vector3();
+  for (let i = 0; i <= segments; i++) {
+    const centre = curve.getPointAt(i / segments);
+    const radius = from + ((to - from) * i) / segments;
+    for (let k = 0; k <= around; k++) {
+      const index = i * (around + 1) + k;
+      vertex.fromBufferAttribute(position, index).sub(centre).multiplyScalar(radius);
+      vertex.y *= flat;
+      vertex.add(centre);
+      position.setXYZ(index, vertex.x, vertex.y, vertex.z);
+    }
+  }
+  return mesh(geometry, mat(color), 0, 0, 0);
+}
 
 export function group(...children: THREE.Object3D[]): THREE.Group {
   const g = new THREE.Group();

@@ -219,7 +219,7 @@ src/server/    autoritative Simulation
 src/client/    Darstellung und Eingabe (Three.js)
   session.ts     Spielschleife, Vorhersage, Ereignisse
   replica.ts     Abgleich mit dem Server und Interpolation
-  render/        Level, Figuren, Modelle, Effekte, Waffenansicht
+  render/        Level, Schattierung, Oberflächen, Stadtbild, Figuren, Modelle, Effekte, Waffenansicht
 config/        balance.json
 assets/        Icon und models.bin (importierte Modelle)
 tools/         Asset-Import
@@ -280,7 +280,10 @@ Möbel, Büroartikel und die Körper der Gadgets stammen aus zwei Paketen («Off
 [Furniture Kit von Kenney](https://kenney.nl/assets/furniture-kit) (CC0, bezogen über OpenGameArt).
 Die Figuren sind
 [Mini Characters von Kenney](https://kenney.nl/assets/mini-characters) (CC0, bezogen über
-OpenGameArt). Arenen, übrige Modelle, Effekte und Töne entstehen im Code.
+OpenGameArt). Die Stadt vor den Fenstern stammt aus Kenneys
+[City Kit Commercial](https://kenney.nl/assets/city-kit-commercial) und
+[City Kit Suburban](https://kenney.nl/assets/city-kit-suburban) (CC0, bezogen über OpenGameArt).
+Arenen, übrige Modelle, Oberflächen, Plakate, Effekte und Töne entstehen im Code.
 Die Waffenmodelle dienen nur als bunt lackierte Spielzeugkörper mit eigenen Aufsätzen; es gibt
 weder Patronen noch Gewalt.
 
@@ -289,8 +292,8 @@ Vertexfarben, passend skaliert). Das Spiel braucht nur diese Datei. Neu erzeugen
 Auswahl im Skript geändert wurde:
 
 ```bash
-# entpackte Ordner; beim letzten der Unterordner "Models/GLB format"
-node tools/import-assets.mjs <Office Pack> <Ultimate Guns Pack> <Kenney Furniture Kit> <Mini Characters>
+# entpackte Ordner; bei den Mini Characters der Unterordner "Models/GLB format"
+node tools/import-assets.mjs <Office Pack> <Ultimate Guns Pack> <Furniture Kit> <Mini Characters> <City Kit Commercial> <City Kit Suburban>
 ```
 
 **Lizenzen prüfen:** Den Archiven «Office Pack» und «Ultimate Guns Pack» lagen keine Lizenz- oder Quellenangaben bei. Vor einer

@@ -20,6 +20,7 @@ import type { CharacterPose } from './render/character.ts';
 import { bake, disposeTree } from './render/build.ts';
 import { Effects } from './render/effects.ts';
 import { Level } from './render/level.ts';
+import { lightScene } from './render/lighting.ts';
 import { goldMugModel, itemModel, propModel } from './render/models.ts';
 import { ViewModel } from './render/viewmodel.ts';
 import { Replica } from './replica.ts';
@@ -89,17 +90,7 @@ export class Session {
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.autoClear = false;
 
-    this.scene.background = new THREE.Color('#a9d6ea');
-    this.scene.fog = new THREE.Fog('#a9d6ea', 60, 240);
-    this.scene.add(new THREE.HemisphereLight('#ffffff', '#9a8f7e', 1.9));
-    this.sun = new THREE.DirectionalLight('#fff0d6', 1.7);
-    this.sun.position.set(14, 30, 10);
-    const shadow = this.sun.shadow;
-    shadow.mapSize.set(2048, 2048);
-    Object.assign(shadow.camera, { left: -30, right: 30, top: 26, bottom: -26, near: 5, far: 70 });
-    shadow.bias = -0.0008;
-    shadow.normalBias = 0.03;
-    this.scene.add(this.sun);
+    this.sun = lightScene(this.scene);
     this.setShadows(prefs.shadows);
 
     this.effects = new Effects(this.scene);

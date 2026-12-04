@@ -38,7 +38,7 @@ export interface Waypoint extends V3 {
 }
 
 export interface Decoration {
-  kind: 'lamp' | 'sign' | 'rug' | 'whiteboard' | 'model' | 'hoop' | 'city';
+  kind: 'lamp' | 'sign' | 'whiteboard' | 'model' | 'hoop' | 'city' | 'poster' | 'beam' | 'duct' | 'pit';
   x: number; y: number; z: number;
   w?: number; h?: number; d?: number;
   /** Facing. For signs 0 faces +Z; for models 0 keeps the imported orientation. */
@@ -46,6 +46,12 @@ export interface Decoration {
   text?: string;
   /** Name inside assets/models.bin. With w, h and d it is stretched to that volume. */
   model?: string;
+  /** Models only: y is the surface the model stands on, not its centre. */
+  stand?: boolean;
+  /** Models only: tilt around X before turning, e.g. to lay a panel flat. */
+  pitch?: number;
+  /** Paper colour of a poster. */
+  color?: string;
 }
 
 /** Everything that makes up an arena. New maps only need to provide this. */
