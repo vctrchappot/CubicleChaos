@@ -144,9 +144,95 @@ describe('Goldene Tasse', () => {
   });
 });
 
+describe('Chefsessel', () => {
+  function two() {
+    const game = newGame({ mode: 'chair', roundTime: 60 });
+    const a = join(game, 1);
+    const b = join(game, 2);
+    goLive(game);
+    place(a, 15, 0, 0);
+    place(b, 17, 0, 6);
+    return { game, a, b };
+  }
+
+  test('sitting alone scores once a second, company stops it', () => {
+    const { game, a, b } = two();
+    const { x, y, z } = game.chair!.pos;
+    place(a, x, y, z);
+    run(game, 3.1);
+    assert.equal(a.stats.score, 3);
+    assert.equal(game.chair!.holder, a.id);
+    place(b, x + 1.2, y, z);
+    run(game, 3);
+    assert.equal(game.chair!.contested, true);
+    assert.equal(a.stats.score, 3);
+    assert.equal(b.stats.score, 0);
+    game.dispose();
+  });
+
+  test('it moves somewhere else after a while', () => {
+    const { game } = two();
+    const before = { ...game.chair!.pos };
+    const events = run(game, DEFAULT_BALANCE.chair.moveTime + 0.5);
+    assert.notDeepEqual(game.chair!.pos, before);
+    assert.ok(events.some((e) => e.k === 'zone' && e.state === 'moved'));
+    game.dispose();
+  });
+});
+
+describe('Deadline', () => {
+  function three() {
+    const game = newGame({ mode: 'deadline', roundTime: 60 });
+    const players = [1, 2, 3].map((id) => join(game, id));
+    goLive(game);
+    players.forEach((p, i) => place(p, 15, 0, -5 + i * 5));
+    run(game, DEFAULT_BALANCE.deadline.pause + 0.1);
+    const holder = game.players.get(game.deadline!.holder)!;
+    const others = players.filter((p) => p !== holder);
+    return { game, holder, others };
+  }
+
+  test('somebody gets it and runs faster', () => {
+    const { game, holder } = three();
+    assert.ok(holder);
+    assert.ok(game.selfState(holder).speedMul > 1);
+    game.dispose();
+  });
+
+  test('a hit passes it on, and it cannot come straight back', () => {
+    const { game, holder, others } = three();
+    const [next] = others;
+    applyHit(game, next!, hit(holder.id));
+    assert.equal(game.deadline!.holder, next!.id);
+    next!.ragdoll = null;
+    holder.immunity = 0;
+    applyHit(game, holder, hit(next!.id));
+    assert.equal(game.deadline!.holder, next!.id);
+    game.dispose();
+  });
+
+  test('touching passes it as well', () => {
+    const { game, holder, others } = three();
+    place(others[0]!, holder.move.x + 0.8, 0, holder.move.z);
+    run(game, 0.1);
+    assert.equal(game.deadline!.holder, others[0]!.id);
+    game.dispose();
+  });
+
+  test('at zero the holder is out and everybody else scores', () => {
+    const { game, holder, others } = three();
+    const events = run(game, DEFAULT_BALANCE.deadline.fuse + 0.2);
+    assert.ok(events.some((e) => e.k === 'ko' && e.victim === holder.id && e.source === 'deadline'));
+    assert.equal(holder.stats.score, 0);
+    assert.deepEqual(others.map((p) => p.stats.score), [1, 1]);
+    assert.equal(game.deadline!.holder, 0);
+    game.dispose();
+  });
+});
+
 describe('bots in the new modes', () => {
   for (const mapId of ['office', 'school']) {
-    for (const mode of ['teams', 'mug'] as const) {
+    for (const mode of ['teams', 'mug', 'chair', 'deadline'] as const) {
       test(`${mode} on ${mapId}: bots play a whole match`, () => {
         const game = newGame({ mode, mapId, rounds: 2, roundTime: 45 }, undefined, 5);
         for (let id = 1; id <= 8; id++) {
@@ -156,18 +242,27 @@ describe('bots in the new modes', () => {
         game.start();
         let kos = 0;
         let taken = 0;
+        let passed = 0;
+        let sat = 0;
         for (let i = 0; i < 60 * 60 * 5 && (game.phase as string) !== 'lobby'; i++) {
           game.tick();
           if (!game.shouldSnapshot()) continue;
           for (const e of game.collectSnapshot().events) {
             if (e.k === 'ko') kos++;
             if (e.k === 'mug' && e.state === 'taken') taken++;
+            if (e.k === 'bomb' && e.from) passed++;
+            if (e.k === 'zone' && e.state === 'taken') sat++;
           }
         }
         const total = [...game.players.values()].reduce((sum, p) => sum + p.stats.score, 0);
-        console.log(mapId, mode, { kos, taken, total, wins: game.teamWins });
+        console.log(mapId, mode, { kos, taken, passed, sat, total, wins: game.teamWins });
         assert.equal(game.phase, 'lobby');
         assert.ok(kos > 0);
+        if (mode === 'chair') {
+          assert.ok(sat > 0, 'bots go for the chair');
+          assert.ok(total >= 10, `points: ${total} after two rounds`);
+        }
+        if (mode === 'deadline') assert.ok(passed > 0, 'bots pass the bomb on');
         if (mode === 'mug') {
           assert.ok(taken > 0, 'bots go for the mug');
           assert.ok(total >= 20, `points: ${total} after two rounds`);

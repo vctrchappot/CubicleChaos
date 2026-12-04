@@ -5,17 +5,17 @@ import type { V3 } from './math.ts';
 import type { MoveState } from './movement.ts';
 import type { EffectId } from './powerups.ts';
 
-export const PROTOCOL_VERSION = 5;
+export const PROTOCOL_VERSION = 6;
 export const TICK_RATE = 60;
 export const TICK = 1 / TICK_RATE;
 /** Snapshots are sent every n-th simulation tick. */
 export const SNAPSHOT_EVERY = 2;
 export const MAX_PLAYERS = 12;
 
-export const MODE_IDS = ['ffa', 'lms', 'teams', 'mug'] as const;
+export const MODE_IDS = ['ffa', 'lms', 'teams', 'mug', 'chair', 'deadline'] as const;
 export type ModeId = (typeof MODE_IDS)[number];
 export const MODE_NAMES: Record<ModeId, string> = {
-  ffa: 'Free for All', lms: 'Last Man Standing', teams: 'Abteilungskampf', mug: 'Goldene Tasse',
+  ffa: 'Free for All', lms: 'Last Man Standing', teams: 'Abteilungskampf', mug: 'Goldene Tasse', chair: 'Chefsessel', deadline: 'Deadline',
 };
 /** 0 or 1 in team mode, -1 for none (or "surprise me" as a choice). */
 export type Team = -1 | 0 | 1;
@@ -55,6 +55,8 @@ export type ClientMessage =
   | { t: 'team'; team: Team }
   | { t: 'in'; c: InputCmd }
   | { t: 'loadout'; loadout: Loadout }
+  /** Strike a pose: dance, wave or laugh. */
+  | { t: 'emote'; e: number }
   | { t: 'settings'; settings: Partial<MatchSettings> }
   | { t: 'start' }
   | { t: 'abort' }
@@ -136,6 +138,8 @@ export interface PlayerSnap {
   carry: number;
   /** Active mystery box effect. */
   fx?: EffectId;
+  /** Running emote, see EMOTES. */
+  e?: number;
   /** Ragdoll body orientation. */
   q?: [number, number, number, number];
 }
@@ -173,6 +177,33 @@ export interface MugSnap {
   p: [number, number, number];
 }
 
+/** Chefsessel mode: where the seat stands, who holds it and when it moves on. */
+export interface ZoneSnap {
+  p: [number, number, number];
+  radius: number;
+  /** Player scoring right now, 0 if empty or contested. */
+  holder: number;
+  contested: boolean;
+  left: number;
+}
+
+/** Deadline mode: who carries it and how long is left. `holder` is 0 between two. */
+export interface BombSnap {
+  holder: number;
+  left: number;
+}
+
+/** An airlock that is about to open or is open. */
+export interface AirlockSnap {
+  i: number;
+  open: boolean;
+  left: number;
+}
+
+export type StreakKind = 'first' | 'double' | 'triple' | 'spree' | 'unstoppable' | 'boss' | 'revenge' | 'shutdown';
+
+export const EMOTES = ['Tanzen', 'Winken', 'Auslachen'] as const;
+
 export interface Snapshot {
   t: 's';
   time: number;
@@ -186,11 +217,14 @@ export interface Snapshot {
   /** Indices of mystery boxes that are currently available. */
   boxes: number[];
   mug: MugSnap | null;
+  zone: ZoneSnap | null;
+  bomb: BombSnap | null;
+  airlock: AirlockSnap | null;
   match: MatchSnap;
   events: GameEvent[];
 }
 
-export type HitSource = GadgetId | 'shove' | 'prop' | 'explosion' | 'bowling' | 'fall' | 'impact' | 'drain' | 'slide' | 'bounds' | 'host';
+export type HitSource = GadgetId | 'shove' | 'prop' | 'explosion' | 'bowling' | 'fall' | 'impact' | 'drain' | 'slide' | 'bounds' | 'host' | 'deadline' | 'airlock';
 
 export type GameEvent =
   | { k: 'hit'; target: number; attacker: number; source: HitSource; damage: number; pos: V3; ragdoll: boolean }
@@ -207,6 +241,13 @@ export type GameEvent =
   /** `id` stamped `target`; a and b are the places they now stand. */
   | { k: 'swap'; id: number; target: number; a: V3; b: V3 }
   | { k: 'mug'; id: number; state: 'taken' | 'dropped' | 'home'; pos: V3 }
+  /** The Chefsessel moved on, or somebody new sits on it. */
+  | { k: 'zone'; state: 'moved' | 'taken'; id: number; pos: V3 }
+  /** The deadline changed hands (from 0: freshly handed out). */
+  | { k: 'bomb'; id: number; from: number; pos: V3 }
+  /** A knock-out worth announcing. */
+  | { k: 'streak'; id: number; victim: number; kind: StreakKind }
+  | { k: 'door'; id: number; open: boolean }
   | { k: 'powerup'; id: number; pos: V3 }
   | { k: 'effect'; id: number; effect: EffectId }
   | { k: 'spawn'; id: number; pos: V3 }

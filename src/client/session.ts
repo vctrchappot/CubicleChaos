@@ -21,7 +21,7 @@ import { bake, disposeTree } from './render/build.ts';
 import { Effects } from './render/effects.ts';
 import { Level } from './render/level.ts';
 import { lightScene } from './render/lighting.ts';
-import { goldMugModel, itemModel, propModel } from './render/models.ts';
+import { deadlineModel, goldMugModel, itemModel, propModel, zoneModel } from './render/models.ts';
 import { ViewModel } from './render/viewmodel.ts';
 import { Replica } from './replica.ts';
 import type { Ui } from './ui.ts';
@@ -31,10 +31,10 @@ const KO_VERBS: Record<string, string> = {
   banana: 'hat ausrutschen lassen:', pad: 'hat katapultiert:', plunger: 'hat abgepümpelt:', gravity: 'hat möbliert:',
   shove: 'hat weggeschubst:', prop: 'hat mit Büromaterial erledigt:', explosion: 'hat gesprengt:', bowling: 'hat umgekegelt:',
   fall: 'hat fliegen lassen:', impact: 'hat plattgemacht:', drain: 'hat ausgesessen:', slide: 'hat umgegrätscht:',
-  bounds: 'hat rausbefördert:', stamp: 'hat strafversetzt:', hammer: 'hat plattgequietscht:',
+  bounds: 'hat rausbefördert:', stamp: 'hat strafversetzt:', hammer: 'hat plattgequietscht:', airlock: 'hat ins All befördert:',
 };
 const SELF_VERBS: Record<string, string> = {
-  fall: 'ist abgestürzt', bounds: 'hat sich aus dem Staub gemacht', impact: 'hat sich selbst erledigt', explosion: 'hat sich gesprengt', drain: 'hat den Feueralarm verschlafen', host: 'wurde vom Host erledigt',
+  fall: 'ist abgestürzt', bounds: 'hat sich aus dem Staub gemacht', impact: 'hat sich selbst erledigt', explosion: 'hat sich gesprengt', drain: 'hat den Feueralarm verschlafen', host: 'wurde vom Host erledigt', deadline: 'hat die Deadline verpasst', airlock: 'wurde ins All gesaugt',
 };
 const HIT_WORDS: Record<string, [string, string]> = {
   boxer: ['POW!', '#ff6b6f'], prop: ['KLONK!', '#ffd53d'], shove: ['KLATSCH!', '#ffffff'], bowling: ['STRIKE!', '#7cf2e0'],
@@ -56,6 +56,9 @@ export class Session {
   private readonly items = new Map<number, { model: THREE.Group; kind: string; line?: THREE.Line }>();
 
   private readonly mug = goldMugModel();
+  private readonly zone = zoneModel();
+  private readonly bomb = deadlineModel();
+  private bombTick = 0;
   private myId = 0;
   private seq = 0;
   private accumulator = 0;
@@ -95,8 +98,8 @@ export class Session {
 
     this.effects = new Effects(this.scene);
     this.level = new Level(this.scene, this.replica.map);
-    this.mug.visible = false;
-    this.scene.add(this.mug);
+    this.mug.visible = this.zone.visible = this.bomb.visible = false;
+    this.scene.add(this.mug, this.zone, this.bomb);
 
     window.addEventListener('resize', () => this.resize());
     this.resize();
@@ -138,8 +141,11 @@ export class Session {
     this.props.clear();
     for (const id of [...this.items.keys()]) this.removeItem(id);
     this.lastFlags.clear();
-    this.mug.visible = false;
+    this.mug.visible = this.zone.visible = this.bomb.visible = false;
     this.ui.mug = null;
+    this.ui.zone = null;
+    this.ui.bomb = null;
+    this.ui.marker(null);
   }
 
   // ---------------------------------------------------------------- messages
@@ -329,6 +335,28 @@ export class Session {
         }
         break;
       }
+      case 'zone':
+        if (e.state === 'moved') {
+          this.audio.play('zone');
+          this.ui.toast('🪑 Der Chefsessel ist umgezogen!');
+        } else {
+          this.audio.play(mine(e.id) ? 'win' : 'coffee', mine(e.id) ? undefined : e.pos);
+          if (mine(e.id)) this.ui.toast('Du sitzt am Drücker!');
+        }
+        break;
+      case 'bomb':
+        this.audio.play(mine(e.id) ? 'koed' : 'pad', mine(e.id) ? undefined : e.pos);
+        if (mine(e.id)) {
+          this.ui.banner('DEADLINE!', 1.2);
+          this.ui.toast(e.from ? `${this.ui.player(e.from)?.name ?? ''} hat sie dir angehängt!` : 'Du hast sie! Weitergeben!');
+          this.effects.shake(0.35);
+        } else if (mine(e.from)) {
+          this.ui.toast(`Weitergegeben an ${this.ui.player(e.id)?.name ?? ''}`);
+          this.audio.play('ko');
+        } else if (!e.from) {
+          this.ui.toast(`💣 ${this.ui.player(e.id)?.name ?? ''} hat die Deadline`);
+        }
+        break;
       case 'swap': {
         for (const at of [e.a, e.b]) {
           this.effects.burst({ x: at.x, y: at.y + 1, z: at.z }, { count: 34, colors: ['#e93d82', '#ffffff', '#d6b3f2'], speed: 4, size: 0.1, life: 0.6, gravity: -2 });
@@ -463,6 +491,9 @@ export class Session {
       firstPerson = this.updateCamera(snap, dt);
       this.updateCharacters(snap, dt, firstPerson);
       this.updateMug(snap, firstPerson);
+      this.updateZone(snap);
+      this.updateBomb(snap, dt, firstPerson);
+      this.updateMarker(snap);
       this.level.update(this.time, snap.coffee, snap.boxes);
     } else {
       this.orbitCamera();
@@ -745,6 +776,85 @@ export class Session {
     this.mug.getObjectByName('cup')!.rotation.y = this.time * 1.8;
     const beam = this.mug.getObjectByName('beam')!;
     beam.position.y = holder ? 2.9 : 2.5;
+  }
+
+  /** The golden chair and the circle around it. */
+  private updateZone(snap: Snapshot): void {
+    const zone = (this.ui.zone = snap.zone);
+    this.zone.visible = !!zone;
+    if (!zone) return;
+    this.zone.position.set(...zone.p);
+    const color = zone.contested ? '#ff4d5e' : zone.holder === this.myId ? '#5fdd6a' : zone.holder ? '#35c4ff' : '#ffe27a';
+    for (const name of ['rim', 'wall', 'beam']) {
+      const mesh = this.zone.getObjectByName(name) as THREE.Mesh;
+      (mesh.material as THREE.MeshBasicMaterial).color.set(color);
+      if (name !== 'beam') mesh.scale.set(zone.radius, name === 'rim' ? zone.radius : 1, name === 'rim' ? 1 : zone.radius);
+    }
+    this.zone.getObjectByName('seat')!.rotation.y = this.time * 1.2;
+  }
+
+  /** The bomb floats over its holder and ticks faster towards the end. */
+  private updateBomb(snap: Snapshot, dt: number, firstPerson: boolean): void {
+    const bomb = (this.ui.bomb = snap.bomb);
+    const holder = bomb?.holder ? this.replica.viewPlayer(bomb.holder) : null;
+    const own = bomb?.holder === this.myId;
+    this.bomb.visible = !!holder && !(own && firstPerson);
+    if (!bomb || !bomb.holder || snap.match.phase !== 'playing') {
+      this.bombTick = 0;
+      return;
+    }
+    const fuse = this.replica.balance.deadline.fuse;
+    const urgency = 1 - clamp(bomb.left / fuse, 0, 1);
+    if (holder) {
+      this.bomb.position.set(holder.x, holder.y + 2.55, holder.z);
+      this.bomb.scale.setScalar(1 + Math.abs(Math.sin(this.time * (4 + urgency * 14))) * (0.12 + urgency * 0.25));
+      this.bomb.rotation.y = this.time * 2;
+      this.bomb.getObjectByName('spark')!.scale.setScalar(0.6 + Math.random());
+    }
+    this.bombTick -= dt;
+    if (this.bombTick <= 0) {
+      this.bombTick = Math.max(0.12, (bomb.left / fuse) * 0.9);
+      this.audio.play('fuse', own || !holder ? undefined : { x: holder.x, y: holder.y + 2, z: holder.z }, own ? 1.4 : 1);
+    }
+  }
+
+  /** Points at whatever matters in modes with an objective, also off screen. */
+  private updateMarker(snap: Snapshot): void {
+    let at: { x: number; y: number; z: number } | null = null;
+    let icon = '';
+    const carried = (id: number, height: number) => {
+      const view = this.replica.viewPlayer(id);
+      return view ? { x: view.x, y: view.y + height, z: view.z } : null;
+    };
+    if (snap.mug && snap.mug.carrier !== this.myId) {
+      at = snap.mug.carrier ? carried(snap.mug.carrier, 2.6) : { x: snap.mug.p[0], y: snap.mug.p[1] + 1, z: snap.mug.p[2] };
+      icon = '☕';
+    } else if (snap.zone && snap.zone.holder !== this.myId) {
+      at = { x: snap.zone.p[0], y: snap.zone.p[1] + 1.6, z: snap.zone.p[2] };
+      icon = '🪑';
+    } else if (snap.bomb?.holder && snap.bomb.holder !== this.myId) {
+      at = carried(snap.bomb.holder, 2.8);
+      icon = '💣';
+    }
+    if (!at || snap.match.phase !== 'playing') {
+      this.ui.marker(null);
+      return;
+    }
+    const point = new THREE.Vector3(at.x, at.y, at.z);
+    const distance = this.camera.position.distanceTo(point);
+    // Camera space: -Z is ahead.
+    const local = point.clone().applyMatrix4(this.camera.matrixWorldInverse);
+    const screen = point.project(this.camera);
+    let x = screen.x;
+    let y = screen.y;
+    if (local.z > 0 || Math.abs(x) > 0.9 || Math.abs(y) > 0.8) {
+      // Off screen: slide it along the edge towards the right side.
+      const angle = Math.atan2(local.y, local.x);
+      const stretch = 1 / Math.max(Math.abs(Math.cos(angle)) / 0.9, Math.abs(Math.sin(angle)) / 0.72);
+      x = Math.cos(angle) * stretch;
+      y = Math.sin(angle) * stretch;
+    }
+    this.ui.marker({ x: (x + 1) / 2, y: (1 - y) / 2, icon, distance: Math.round(distance) });
   }
 
   /** Continuous effects derived from player state: blower wind and taser wind-up. */

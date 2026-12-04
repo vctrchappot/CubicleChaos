@@ -54,7 +54,7 @@ interface Ban {
 
 const BACKPRESSURE_LIMIT = 512 * 1024;
 
-const DEFAULT_ROUND_TIME = { ffa: 80, lms: 60, teams: 90, mug: 90 } as const;
+const DEFAULT_ROUND_TIME = { ffa: 80, lms: 60, teams: 90, mug: 90, chair: 100, deadline: 90 } as const;
 
 export const DEFAULT_SETTINGS: MatchSettings = {
   mode: 'ffa', mapId: MAP_ROTATE, events: 'on', powerups: 'on', rounds: 3, winsNeeded: 3, roundTime: 80, bots: 0, botSkill: 'normal',

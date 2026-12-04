@@ -313,6 +313,45 @@ export function goldMugModel(): THREE.Group {
   return group(cup, beam);
 }
 
+/** Chefsessel: a golden office chair in a glowing circle. The circle is scaled to the zone. */
+export function zoneModel(): THREE.Group {
+  const gold = new THREE.MeshLambertMaterial({ color: '#ffc21a', emissive: '#6e4a00', flatShading: true });
+  const seat = model('chair');
+  seat.material = gold;
+  seat.position.y = 0.5;
+  seat.name = 'seat';
+  const glow = (name: string, geometry: THREE.BufferGeometry, opacity: number) => {
+    const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color: '#ffe27a', transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide }));
+    mesh.name = name;
+    return mesh;
+  };
+  const ring = glow('rim', new THREE.TorusGeometry(1, 0.025, 6, 48), 0.95);
+  ring.rotation.x = Math.PI / 2;
+  ring.position.y = 0.05;
+  const wall = glow('wall', new THREE.CylinderGeometry(1, 1, 0.7, 48, 1, true), 0.2);
+  wall.position.y = 0.35;
+  const beam = glow('beam', new THREE.CylinderGeometry(0.16, 0.3, 5, 12, 1, true), 0.2);
+  beam.position.y = 3.9;
+  return group(seat, ring, wall, beam);
+}
+
+/** The deadline: a cartoon bomb with a burning fuse. */
+export function deadlineModel(): THREE.Group {
+  const body = new THREE.Mesh(new THREE.IcosahedronGeometry(0.27, 2), new THREE.MeshLambertMaterial({ color: '#2a2f3d', flatShading: true }));
+  body.name = 'body';
+  const band = new THREE.Mesh(new THREE.TorusGeometry(0.268, 0.035, 6, 28), new THREE.MeshLambertMaterial({ color: '#ff4d5e', emissive: '#7a0d18' }));
+  band.rotation.x = Math.PI / 2;
+  band.name = 'band';
+  const spark = new THREE.Mesh(new THREE.OctahedronGeometry(0.08), new THREE.MeshBasicMaterial({ color: '#ffd23f' }));
+  spark.position.set(0.12, 0.47, 0);
+  spark.name = 'spark';
+  return group(
+    body, band, spark,
+    cylinder(0.075, 0.09, 0.09, '#9aa0ab', 0, 0.28, 0),
+    tube([[0, 0.3, 0], [0.02, 0.4, 0], [0.12, 0.46, 0]], 0.018, 0.012, '#c7a46a'),
+  );
+}
+
 /** The coffee pickup. */
 export function coffeeModel(): THREE.Group {
   return group(model('mug'), cylinder(0.12, 0.12, 0.02, '#5b3a22', 0, 0.12, -0.065));

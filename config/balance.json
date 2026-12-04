@@ -198,6 +198,21 @@
     "carrierSpeed": 0.92,
     "carrierKnockbackMul": 0.6
   },
+  "chair": {
+    "radius": 2.4,
+    "moveTime": 22,
+    "pointInterval": 1
+  },
+  "deadline": {
+    "fuse": 15,
+    "pause": 2.5,
+    "passCooldown": 1.5,
+    "reach": 1.1,
+    "holderSpeed": 1.16,
+    "blastRadius": 4.5,
+    "blastKnockback": 15,
+    "blastDamage": 25
+  },
   "events": {
     "lowGravityScale": 0.45,
     "slipperyFriction": 0.18,

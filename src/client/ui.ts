@@ -5,7 +5,7 @@ import { EVENTS } from '../shared/events.ts';
 import { EFFECTS, EFFECT_IDS } from '../shared/powerups.ts';
 import type { FigureId, GadgetId } from '../shared/content.ts';
 import { gadgetIcon, portrait } from './render/portraits.ts';
-import type { LobbyPlayer, Loadout, MatchSettings, MatchSnap, MugSnap, SelfState, ServerMessage, Team } from '../shared/protocol.ts';
+import type { LobbyPlayer, Loadout, MatchSettings, MatchSnap, MugSnap, SelfState, ServerMessage, Team, ZoneSnap, BombSnap } from '../shared/protocol.ts';
 
 type LobbyMessage = Extract<ServerMessage, { t: 'lobby' }>;
 
@@ -62,6 +62,8 @@ function buildLogos(): void {
 const LIMITS = { rounds: [1, 10], winsNeeded: [1, 10], roundTime: [30, 300], bots: [0, 11] } as const;
 
 const MODE_HELP = {
+  chair: 'Bleib allein beim goldenen Sessel: 1 Punkt pro Sekunde. Sind zwei im Kreis, zählt nichts. Er zieht alle 22 s um.',
+  deadline: 'Die Bombe tickt. Berühre oder triff jemanden, um sie loszuwerden. Wer sie bei null hat, fliegt raus; alle anderen bekommen 1 Punkt.',
   teams: 'Rot gegen Blau ohne Eigenbeschuss. Punkte wie im Free for All, aber pro Team gezählt.',
   mug: 'Schnapp dir die goldene Tasse: 1 Punkt pro Sekunde. Wer hart getroffen wird, lässt sie fallen.',
   ffa: 'Jeder gegen jeden. KO = 1 Punkt, Ring-Out = 2, selbst rausfliegen = −1.',
@@ -104,6 +106,8 @@ export class Ui {
   private seen = new Set<number>();
   /** Golden mug state from the latest snapshot. */
   mug: MugSnap | null = null;
+  zone: ZoneSnap | null = null;
+  bomb: BombSnap | null = null;
   /** Position of the slot machine while a mystery box is rolling. */
   private reel = 0;
   private reelTimer = 0;
@@ -428,10 +432,13 @@ export class Ui {
     if (!locked && !this.menuOpen && match.phase !== 'matchEnd') hint = 'Klicken, um zu spielen';
     else if (self?.ragdoll && self.alive) hint = 'Leertaste hämmern, um schneller aufzustehen';
     else if (self?.alive && this.mug?.carrier === this.myId) hint = 'Du hast die goldene Tasse: durchhalten!';
+    else if (self?.alive && this.bomb?.holder === this.myId) hint = 'Berühre oder triff jemanden!';
+    else if (self?.alive && this.zone?.holder === this.myId) hint = 'Bleib beim Sessel!';
     else if (self?.alive && self.carry) hint = 'Linksklick werfen (halten = fester) · E ablegen';
     else if (self?.protected) hint = 'Spawnschutz, bis du angreifst';
     else if (spectating) hint = `Zuschauen: ${spectating} · Klick für den nächsten`;
     if (match.phase === 'playing') {
+      if (self?.alive && this.bomb?.holder === this.myId) warning ||= `DEADLINE! ${Math.ceil(this.bomb.left)}`;
       if (self && !self.alive) sub = self.respawnIn >= 0 ? `Zurück am Arbeitsplatz in ${Math.ceil(self.respawnIn)}` : match.mode === 'lms' ? 'Raus für diese Runde' : '';
     }
     setText($('hint'), hint);
@@ -445,6 +452,21 @@ export class Ui {
     this.vignette = Math.max(0, this.vignette - dt * 1.6);
     $('vignette').style.opacity = String(this.vignette);
     return this.powerHud(self?.alive ? self.power : null, dt);
+  }
+
+  /** Arrow to the objective, in screen fractions. */
+  marker(at: { x: number; y: number; icon: string; distance: number } | null): void {
+    const node = $('marker');
+    node.hidden = !at;
+    if (!at) return;
+    node.style.left = `${at.x * 100}%`;
+    node.style.top = `${at.y * 100}%`;
+    const [pin, label] = node.children as unknown as HTMLElement[];
+    if (pin!.dataset.icon !== at.icon) {
+      pin!.dataset.icon = at.icon;
+      pin!.replaceChildren(el('i', '', at.icon));
+    }
+    setText(label!, `${at.distance} m`);
   }
 
   /** Score chips below the clock. */
@@ -462,6 +484,18 @@ export class Ui {
       }
     } else if (me) {
       chips.push({ className: 'text', label: 'Deine Rundensiege', value: me.wins });
+    }
+    if (this.zone && match.phase === 'playing') {
+      const holder = this.player(this.zone.holder);
+      const state = this.zone.contested ? 'umkämpft' : holder ? holder.name : 'frei';
+      chips.push({ className: 'text', label: `🪑 ${state} · Umzug`, value: this.zone.left });
+    }
+    const bomb = this.bomb;
+    if (bomb && match.phase === 'playing') {
+      const holder = this.player(bomb.holder);
+      chips.push(holder
+        ? { className: 'text hot', label: `💣 ${holder.id === this.myId ? 'DU' : holder.name}`, value: Math.ceil(bomb.left) }
+        : { className: 'text', label: '💣 Nächste Deadline in', value: Math.ceil(bomb.left) });
     }
     const key = JSON.stringify(chips.map((c) => [c.className, c.label, c.value, c.face?.color, c.face?.figure]));
     if (key === this.standingKey) return;

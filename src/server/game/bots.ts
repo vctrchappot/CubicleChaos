@@ -79,7 +79,10 @@ function chooseTarget(game: Game, p: Player): Player | null {
     if (o === p || !targetable(o) || allied(game, p.id, o.id)) continue;
     const c = playerCenter(o);
     const score = dist(eye, c) + (hasLineOfSight(game, eye, c) ? 0 : 14) + (o.protection > 0 ? 10 : 0) - (o.id === p.bot!.target ? 3 : 0)
-      - (game.mug?.carrier === o.id ? 20 : 0);
+      - (game.mug?.carrier === o.id ? 20 : 0)
+      // The deadline goes to whoever has not just had it.
+      + (game.deadline?.holder === p.id && game.deadline.blocked === o.id ? 30 : 0)
+      - (game.chair?.holder === o.id ? 12 : 0);
     if (score < bestScore) {
       best = o;
       bestScore = score;
@@ -128,18 +131,34 @@ function refuge(game: Game, p: Player): V3 {
   return v3(best.x, best.y, best.z);
 }
 
-/** In the mug mode the prize matters more than the nearest opponent. */
-function objectiveOf(game: Game, p: Player, bot: BotBrain, dt: number): V3 | null {
-  const mug = game.mug;
-  if (!mug || game.phase !== 'playing') return null;
-  if (mug.carrier === p.id) {
-    bot.refugeTime -= dt;
-    if (!bot.refuge || bot.refugeTime <= 0 || dist(bot.refuge, p.move) < 1.5) {
-      bot.refuge = refuge(game, p);
-      bot.refugeTime = 4;
-    }
-    return bot.refuge;
+/** A spot to run to, renewed every few seconds. */
+function flee(game: Game, p: Player, bot: BotBrain, dt: number): V3 {
+  bot.refugeTime -= dt;
+  if (!bot.refuge || bot.refugeTime <= 0 || dist(bot.refuge, p.move) < 1.5) {
+    bot.refuge = refuge(game, p);
+    bot.refugeTime = 4;
   }
+  return bot.refuge;
+}
+
+/** Where the mode wants this bot, if that matters more than the nearest opponent. */
+function objectiveOf(game: Game, p: Player, bot: BotBrain, dt: number): V3 | null {
+  if (game.phase !== 'playing') return null;
+  if (game.chair) return v3(game.chair.pos.x, game.chair.pos.y, game.chair.pos.z);
+  const deadline = game.deadline;
+  if (deadline) {
+    const holder = game.players.get(deadline.holder);
+    if (!holder) return null;
+    // Whoever has it runs somebody down; the others keep away.
+    if (holder === p) {
+      const victim = game.players.get(bot.target);
+      return victim && targetable(victim) ? v3(victim.move.x, victim.move.y, victim.move.z) : null;
+    }
+    return dist(holder.move, p.move) < 11 ? flee(game, p, bot, dt) : null;
+  }
+  const mug = game.mug;
+  if (!mug) return null;
+  if (mug.carrier === p.id) return flee(game, p, bot, dt);
   // Fetch a free mug; a carried one is chased as the preferred target.
   return mug.carrier ? null : v3(mug.pos.x, mug.pos.y, mug.pos.z);
 }

@@ -75,6 +75,8 @@ export function applyHit(game: Game, target: Player, hit: HitParams): boolean {
     k: 'hit', target: target.id, attacker: hit.attacker, source: hit.source,
     damage: Math.round(damage), pos: roundPos(playerCenter(target)), ragdoll: ragdoll > 0,
   });
+  const attacker = self ? undefined : game.players.get(hit.attacker);
+  if (attacker) game.mode.onHit?.(game, target, attacker);
   if (target.nerves <= 0) knockOut(game, target, hit.attacker, hit.source, false);
   return true;
 }

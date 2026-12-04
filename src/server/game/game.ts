@@ -11,7 +11,7 @@ import type { SoftObstacle, StickyZone } from '../../shared/movement.ts';
 import { effectMovement } from '../../shared/powerups.ts';
 import { PlayerFlag, SNAPSHOT_EVERY, TICK } from '../../shared/protocol.ts';
 import type {
-  GameEvent, InputCmd, ItemSnap, Loadout, MatchSettings, MatchSnap, MugSnap, Phase, PlayerSnap, PropSnap, SelfState, Team,
+  BombSnap, GameEvent, InputCmd, ItemSnap, Loadout, MatchSettings, MatchSnap, MugSnap, Phase, PlayerSnap, PropSnap, SelfState, Snapshot, Team, ZoneSnap,
 } from '../../shared/protocol.ts';
 import type { CollisionWorld } from '../../shared/world.ts';
 import { think } from './bots.ts';
@@ -22,6 +22,8 @@ import { dropCarried, updateCarried, updateHands } from './hands.ts';
 import { spawnItem, updateItems, updateReel } from './items.ts';
 import { MODES } from './modes/index.ts';
 import type { GameMode } from './modes/index.ts';
+import type { Chair } from './modes/chair.ts';
+import type { Deadline } from './modes/deadline.ts';
 import type { Mug } from './modes/mug.ts';
 import { Physics } from './physics.ts';
 import { activeEffect, assistAim, effectTuning, updateBoxes, updatePower } from './powerups.ts';
@@ -75,6 +77,10 @@ export class Game {
   teamWins: [number, number] = [0, 0];
   /** Golden mug mode only. */
   mug: Mug | null = null;
+  /** Chefsessel mode only. */
+  chair: Chair | null = null;
+  /** Deadline mode only. */
+  deadline: Deadline | null = null;
   /** Set when the world was reset and clients need the full state again. */
   worldDirty = true;
 
@@ -769,9 +775,7 @@ export class Game {
   }
 
   /** Shared part of a snapshot. Clears the pending events and prop changes. */
-  collectSnapshot(): {
-    players: PlayerSnap[]; props: PropSnap[]; items: ItemSnap[]; coffee: number[]; boxes: number[]; mug: MugSnap | null; match: MatchSnap; events: GameEvent[];
-  } {
+  collectSnapshot(): Omit<Snapshot, 't' | 'time' | 'ack' | 'self'> {
     const players = [...this.players.values()].filter((p) => p.active && (p.alive || p.ragdoll)).map((p) => this.playerSnap(p));
     const props: PropSnap[] = [];
     for (const id of this.changedProps) {
@@ -790,7 +794,13 @@ export class Game {
     this.events = [];
     const m = this.mug;
     const mug: MugSnap | null = m ? { carrier: m.carrier, p: [round(m.pos.x), round(m.pos.y), round(m.pos.z)] } : null;
-    return { players, props, items, coffee, boxes, mug, match: this.matchState(), events };
+    const c = this.chair;
+    const zone: ZoneSnap | null = c
+      ? { p: [round(c.pos.x), round(c.pos.y), round(c.pos.z)], radius: this.balance.chair.radius, holder: c.holder, contested: c.contested, left: Math.ceil(c.left) }
+      : null;
+    const d = this.deadline;
+    const bomb: BombSnap | null = d ? { holder: d.holder, left: round(Math.max(0, d.holder ? d.left : d.pause), 1) } : null;
+    return { players, props, items, coffee, boxes, mug, zone, bomb, airlock: null, match: this.matchState(), events };
   }
 
   shouldSnapshot(): boolean {

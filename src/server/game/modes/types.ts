@@ -13,6 +13,8 @@ export interface GameMode {
   update?(game: Game, dt: number): void;
   /** A player was knocked off their feet or hit hard. */
   disrupt?(game: Game, player: Player): void;
+  /** Somebody else's hit or shove landed. */
+  onHit?(game: Game, target: Player, attacker: Player): void;
   speedMul?(game: Game, player: Player): number;
   /** Whether eliminated players come back during the round. */
   respawns: boolean;

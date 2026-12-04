@@ -55,6 +55,8 @@
           <button type="button" data-value="lms"><i>🧍</i>Last Man Standing</button>
           <button type="button" data-value="teams"><i>⚔️</i>Abteilungs&shy;kampf</button>
           <button type="button" data-value="mug"><i>☕</i>Goldene Tasse</button>
+          <button type="button" data-value="chair"><i>🪑</i>Chefsessel</button>
+          <button type="button" data-value="deadline"><i>💣</i>Deadline</button>
         </div>
         <p class="help" id="mode-help"></p>
         <div class="segmented tiles maps" data-setting="mapId" role="group" aria-label="Karte">
@@ -78,7 +80,7 @@
               <button type="button" data-value="off">Aus</button>
             </div>
           </div>
-          <div class="field" data-only="ffa teams mug"><span>🔄 Runden</span><div class="stepper" data-setting="rounds" data-step="1"></div></div>
+          <div class="field" data-only="ffa teams mug chair deadline"><span>🔄 Runden</span><div class="stepper" data-setting="rounds" data-step="1"></div></div>
           <div class="field" data-only="lms"><span>🏆 Siege bis zum Titel</span><div class="stepper" data-setting="winsNeeded" data-step="1"></div></div>
           <div class="field"><span id="time-label"></span><div class="stepper" data-setting="roundTime" data-step="15"></div></div>
           <div class="field"><span>🤖 Bots</span><div class="stepper" data-setting="bots" data-step="1"></div></div>
@@ -143,6 +145,7 @@
     </div>
     <div id="standing"></div>
     <ul id="feed"></ul>
+    <div id="marker" hidden><b></b><span></span></div>
 
     <div id="nerves">
       <div class="avatar"><img id="avatar" alt=""><span id="nerves-face"></span></div>
