@@ -4,7 +4,7 @@ import { FIGURE_IDS, PLAYER_COLORS, TEAMS, isFigure } from '../shared/content.ts
 import type { FigureId } from '../shared/content.ts';
 import { MAPS, MAP_RANDOM, MAP_ROTATE } from '../shared/maps/index.ts';
 import { CHAT_LENGTH, MAX_PLAYERS, MODE_IDS, MODE_NAMES, PROTOCOL_VERSION, ROUND_TIME } from '../shared/protocol.ts';
-import type { ClientMessage, InputCmd, LobbyPlayer, Loadout, MatchSettings, Phase, ServerMessage, Team } from '../shared/protocol.ts';
+import type { ClientMessage, InputCmd, LobbyPlayer, Loadout, MatchSettings, Phase, ServerMessage, Snapshot, Team } from '../shared/protocol.ts';
 import { BOT_NAMES, createBot } from './game/bots.ts';
 import type { BotBrain } from './game/bots.ts';
 import { Game, sanitizeLoadout } from './game/game.ts';
@@ -511,6 +511,9 @@ export class Room {
   private sendSnapshot(game: Game): void {
     const shared = game.collectSnapshot();
     if (shared.events.some((e) => e.k === 'ko')) this.lobbyDirty = true;
+    // Everybody sees the same world: written once, then completed per player.
+    const world = JSON.stringify(shared).slice(1);
+    const time = Math.round(game.time * 1000) / 1000;
     for (const m of this.members.values()) {
       if (!m.connection) continue;
       // A client that cannot keep up skips frames and gets a full state afterwards.
@@ -523,10 +526,8 @@ export class Room {
         this.send(m, { t: 'world', ...game.worldState() });
       }
       const player = game.players.get(m.id);
-      this.send(m, {
-        t: 's', time: Math.round(game.time * 1000) / 1000, ack: player?.ack ?? 0,
-        self: player ? game.selfState(player) : null, ...shared,
-      });
+      const own: Pick<Snapshot, 't' | 'time' | 'ack' | 'self'> = { t: 's', time, ack: player?.ack ?? 0, self: player ? game.selfState(player) : null };
+      m.connection.send(`${JSON.stringify(own).slice(0, -1)},${world}`);
     }
   }
 }

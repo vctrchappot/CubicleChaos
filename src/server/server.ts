@@ -124,6 +124,13 @@ export async function startServer(
     server: http,
     path: '/ws',
     maxPayload: 4096,
+    // Snapshots repeat themselves from one to the next, so they shrink to a fraction.
+    // The compressor keeps its window between messages; level 1 costs little CPU.
+    perMessageDeflate: {
+      threshold: 256,
+      zlibDeflateOptions: { level: 1, memLevel: 7 },
+      concurrencyLimit: 16,
+    },
     // Only pages served by this server may connect from a browser.
     verifyClient: ({ origin, req }: { origin: string; req: IncomingMessage }) => {
       if (!origin) return true;

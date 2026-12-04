@@ -120,8 +120,14 @@ test('lobby, match, inputs, reconnect and abort', async () => {
   assert.equal(host.lobby()!.settings.roundTime, 300, 'values are clamped');
   host.send({ t: 'start' });
   await until(() => friend.last('world'), 'world state');
+  assert.match(friend.socket.extensions, /permessage-deflate/, 'snapshots travel compressed');
   await until(() => (friend.snapshot()?.match.phase === 'playing' ? true : undefined), 'live round');
   assert.equal(friend.snapshot()!.players.length, 4);
+  // The shared part is written once and completed for each player.
+  const mine = await until(() => (host.snapshot()?.time === friend.snapshot()?.time ? host.snapshot() : undefined), 'same tick');
+  const theirs = friend.snapshot()!;
+  assert.deepEqual(mine.players, theirs.players);
+  assert.notEqual(mine.self!.move.x + mine.self!.move.z, theirs.self!.move.x + theirs.self!.move.z, 'each their own state');
 
   const before = friend.snapshot()!.self!.move;
   let seq = 0;
