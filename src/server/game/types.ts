@@ -3,6 +3,7 @@ import type { GadgetId, PropType } from '../../shared/content.ts';
 import type { PropSpawn } from '../../shared/maps/types.ts';
 import type { V3 } from '../../shared/math.ts';
 import type { MoveState } from '../../shared/movement.ts';
+import type { EffectId } from '../../shared/powerups.ts';
 import type { HitSource, InputCmd, ItemKind, Loadout } from '../../shared/protocol.ts';
 import type { BotBrain } from './bots.ts';
 
@@ -65,6 +66,8 @@ export interface Player {
   charging: boolean;
   shoveCd: number;
   respawnTimer: number;
+  /** Mystery box effect; `rolling` counts down before it starts. */
+  power: { id: EffectId; rolling: number; left: number; total: number } | null;
   /** Seconds spent outside the arena. */
   outside: number;
   /** Remaining time the eliminated body stays in the world. */

@@ -60,6 +60,9 @@ export interface MoveEnv {
   pads: readonly PadZone[];
   obstacles: readonly SoftObstacle[];
   speedMul: number;
+  jumpMul?: number;
+  /** Movement keys are inverted. */
+  mirror?: boolean;
 }
 
 export interface MoveResult {
@@ -149,8 +152,9 @@ export function stepMovement(
   s.coyote = s.ground ? cfg.coyoteTime : Math.max(0, s.coyote - dt);
   s.jumpBuf = pressed & Button.Jump ? cfg.jumpBuffer : Math.max(0, s.jumpBuf - dt);
 
-  const forward = (buttons & Button.Forward ? 1 : 0) - (buttons & Button.Back ? 1 : 0);
-  const side = (buttons & Button.Right ? 1 : 0) - (buttons & Button.Left ? 1 : 0);
+  const flip = env.mirror ? -1 : 1;
+  const forward = flip * ((buttons & Button.Forward ? 1 : 0) - (buttons & Button.Back ? 1 : 0));
+  const side = flip * ((buttons & Button.Right ? 1 : 0) - (buttons & Button.Left ? 1 : 0));
   const sin = Math.sin(yaw);
   const cos = Math.cos(yaw);
   let wx = -sin * forward + cos * side;
@@ -201,7 +205,7 @@ export function stepMovement(
   }
 
   if (jumping) {
-    s.vy = cfg.jumpSpeed;
+    s.vy = cfg.jumpSpeed * (env.jumpMul ?? 1);
     s.ground = false;
     s.coyote = 0;
     s.jumpBuf = 0;

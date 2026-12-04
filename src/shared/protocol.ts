@@ -3,8 +3,9 @@ import type { GadgetId } from './content.ts';
 import type { EventId } from './events.ts';
 import type { V3 } from './math.ts';
 import type { MoveState } from './movement.ts';
+import type { EffectId } from './powerups.ts';
 
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 export const TICK_RATE = 60;
 export const TICK = 1 / TICK_RATE;
 /** Snapshots are sent every n-th simulation tick. */
@@ -21,6 +22,8 @@ export interface MatchSettings {
   mapId: string;
   /** Random round events. */
   events: 'on' | 'off';
+  /** Mystery boxes with random effects. */
+  powerups: 'on' | 'off';
   /** FFA: number of rounds. */
   rounds: number;
   /** LMS: round wins needed. */
@@ -87,6 +90,8 @@ export interface SelfState {
   charge: number;
   respawnIn: number;
   protected: boolean;
+  /** Mystery box effect; the id stays null while the box is still rolling. */
+  power: { id: EffectId | null; left: number; total: number } | null;
 }
 
 export const PlayerFlag = {
@@ -112,6 +117,8 @@ export interface PlayerSnap {
   n: number;
   g: GadgetId;
   carry: number;
+  /** Active mystery box effect. */
+  fx?: EffectId;
   /** Ragdoll body orientation. */
   q?: [number, number, number, number];
 }
@@ -151,6 +158,8 @@ export interface Snapshot {
   items: ItemSnap[];
   /** Indices of coffee pickups that are currently available. */
   coffee: number[];
+  /** Indices of mystery boxes that are currently available. */
+  boxes: number[];
   match: MatchSnap;
   events: GameEvent[];
 }
@@ -169,6 +178,8 @@ export type GameEvent =
   | { k: 'bounce'; pos: V3 }
   | { k: 'deflect'; pos: V3 }
   | { k: 'coffee'; id: number; pos: V3 }
+  | { k: 'powerup'; id: number; pos: V3 }
+  | { k: 'effect'; id: number; effect: EffectId }
   | { k: 'spawn'; id: number; pos: V3 }
   | { k: 'countdown'; n: number }
   | { k: 'round'; type: 'start' | 'end' | 'sudden' };

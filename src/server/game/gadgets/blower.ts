@@ -1,14 +1,16 @@
 import { add, clamp, scale, v3 } from '../../../shared/math.ts';
 import { deflectItem } from '../items.ts';
+import { activeEffect, effectTuning } from '../powerups.ts';
 import { playersInCone, propsInCone } from '../queries.ts';
 import type { GadgetBehaviour } from './types.ts';
 
 /** Continuous air stream. No damage, but great for edges, projectiles and hovering. */
 export const blower: GadgetBehaviour = {
+  assisted: true,
   use({ game, player, state, held, dt, eye, dir }) {
     const cfg = game.balance.gadgets.blower;
     if (!held || state.locked > 0) return;
-    state.heat += cfg.heatPerSecond * dt;
+    state.heat += cfg.heatPerSecond * dt * (effectTuning(game, player)?.heatMul ?? 1);
     state.lastFired = game.time;
     if (state.heat >= 1) {
       state.heat = 1;
@@ -22,8 +24,9 @@ export const blower: GadgetBehaviour = {
       const target = hit.target;
       const strength = 1 - (hit.distance / cfg.range) * 0.6;
       const push = v3(hit.dir.x, Math.max(hit.dir.y, 0.12), hit.dir.z);
-      const gain = cfg.playerAccel * strength * dt * (target.immunity > 0 ? 0.5 : 1);
-      if (target.protection > 0) continue;
+      const resist = effectTuning(game, target)?.knockbackMul ?? 1;
+      const gain = cfg.playerAccel * strength * dt * (target.immunity > 0 ? 0.5 : 1) * resist;
+      if (target.protection > 0 || activeEffect(target) === 'invincible') continue;
       if (target.ragdoll) {
         const body = target.ragdoll.body;
         const next = add(body.linvel(), scale(push, gain));

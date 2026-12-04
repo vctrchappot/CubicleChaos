@@ -52,6 +52,7 @@ export class Level {
   readonly root = new THREE.Group();
   private readonly panes: THREE.Mesh[] = [];
   private readonly coffee: THREE.Group[] = [];
+  private readonly mystery: THREE.Group[] = [];
   private readonly pads: THREE.Object3D[] = [];
 
   constructor(scene: THREE.Scene, map: GameMap) {
@@ -101,6 +102,24 @@ export class Level {
       cup.userData.baseY = spot.y + 0.35;
       this.root.add(cup);
       this.coffee.push(cup);
+    }
+    const mark = textTexture('?', { size: 96, color: '#ffffff', stroke: '#7a4b00', weight: 900 });
+    for (const spot of map.mystery) {
+      const cube = box(0.55, 0.55, 0.55, '#ffc53d');
+      cube.material = mat('#ffc53d', '#6b4a00');
+      cube.add(new THREE.LineSegments(new THREE.EdgesGeometry(cube.geometry), new THREE.LineBasicMaterial({ color: '#fff3c4' })));
+      // The question mark floats in front of every side.
+      for (let side = 0; side < 4; side++) {
+        const face = new THREE.Mesh(new THREE.PlaneGeometry(0.4 * mark.aspect, 0.4), new THREE.MeshBasicMaterial({ map: mark.texture, transparent: true }));
+        face.rotation.y = (side * Math.PI) / 2;
+        face.position.set(Math.sin(face.rotation.y) * 0.285, 0, Math.cos(face.rotation.y) * 0.285);
+        cube.add(face);
+      }
+      const holder = group(cube);
+      holder.position.set(spot.x, spot.y + 0.75, spot.z);
+      holder.userData.baseY = spot.y + 0.75;
+      this.root.add(holder);
+      this.mystery.push(holder);
     }
     for (const pad of map.pads) {
       const model = itemModel('pad');
@@ -218,7 +237,12 @@ export class Level {
     return this.panes[id]?.position ?? null;
   }
 
-  update(time: number, availableCoffee: number[]): void {
+  update(time: number, availableCoffee: number[], availableBoxes: number[]): void {
+    this.mystery.forEach((cube, i) => {
+      cube.visible = availableBoxes.includes(i);
+      cube.rotation.set(Math.sin(time * 1.3 + i) * 0.15, time * 1.8 + i, 0);
+      cube.position.y = cube.userData.baseY + Math.sin(time * 2.4 + i) * 0.09;
+    });
     this.coffee.forEach((cup, i) => {
       cup.visible = availableCoffee.includes(i);
       cup.rotation.y = time * 1.5;

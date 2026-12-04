@@ -5,6 +5,7 @@ import type { GadgetBehaviour } from './types.ts';
 
 /** Spring-loaded giant fist: a visible, dodgeable projectile with huge knockback. */
 export const boxer: GadgetBehaviour = {
+  assisted: true,
   use({ game, player, state, pressed, eye, dir, viewTime }) {
     if (!pressed || state.cd > 0) return;
     const cfg = game.balance.gadgets.boxer;

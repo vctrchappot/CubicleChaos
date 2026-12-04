@@ -4,6 +4,7 @@ import { Button } from '../../shared/movement.ts';
 import { applyHit, roundPos } from './combat.ts';
 import type { Game } from './game.ts';
 import { BodyType } from './physics.ts';
+import { assistAim } from './powerups.ts';
 import { breakGlass } from './props.ts';
 import { hasLineOfSight, playerEye, playerVelocity, playersInCone, propsInCone, raycastProps } from './queries.ts';
 import type { Player, Prop } from './types.ts';
@@ -71,7 +72,7 @@ export function updateCarried(game: Game, p: Player, dt: number): void {
 export function launchCarried(game: Game, p: Player, baseSpeed: number): void {
   const prop = p.carry ? game.props.get(p.carry) : undefined;
   if (!prop) return;
-  const dir = viewDir(p.yaw, p.pitch);
+  const dir = assistAim(game, p, playerEye(p), viewDir(p.yaw, p.pitch), game.time);
   const speed = p.carryMode === 'gravity'
     ? baseSpeed * clamp(Math.sqrt(18 / prop.mass), 0.65, 1)
     : baseSpeed * clamp(Math.sqrt(game.balance.hands.throwReferenceMass / prop.mass), 0.55, 1.2);

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { before, test } from 'node:test';
 import { DEFAULT_BALANCE } from '../src/shared/balance.ts';
 import { Button } from '../src/shared/movement.ts';
+import type { EffectId } from '../src/shared/powerups.ts';
 import type { InputCmd, Snapshot } from '../src/shared/protocol.ts';
 import { Replica } from '../src/client/replica.ts';
 import { initPhysics } from '../src/server/game/physics.ts';
@@ -10,11 +11,12 @@ import { goLive, join, newGame, place } from './helpers.ts';
 before(() => initPhysics());
 
 /** Drives client prediction and server over a simulated connection. */
-function simulate(latencyTicks: number, bunching: number) {
+function simulate(latencyTicks: number, bunching: number, effect: EffectId | null = null) {
   const game = newGame();
   const player = join(game, 1);
   goLive(game);
   place(player, 1.7, 0, 2);
+  if (effect) player.power = { id: effect, rolling: 0.5, left: 20, total: 20 };
   const client = new Replica(DEFAULT_BALANCE);
   client.applyWorld({ t: 'world', ...game.worldState() });
 
@@ -62,6 +64,17 @@ for (const [name, latency, bunching] of [['LAN', 1, 1], ['100 ms round trip', 3,
     const r = simulate(latency, bunching);
     assert.ok(r.moved > 1, 'player actually moved');
     assert.ok(r.worst < 0.05, `worst correction ${r.worst.toFixed(3)} m (${r.corrections} corrections)`);
+    assert.ok(r.drift < 0.05, `final drift ${r.drift.toFixed(3)} m`);
+  });
+}
+
+// The effect starts mid-run and the client hears of it one round trip later, so a
+// correction at the switch is expected. Reversed controls make it the largest.
+for (const effect of ['speed', 'jump', 'slow', 'confused'] as const) {
+  test(`prediction follows the ${effect} effect`, () => {
+    const r = simulate(3, 1, effect);
+    assert.ok(r.worst < (effect === 'confused' ? 1.2 : 0.4), `worst correction ${r.worst.toFixed(3)} m`);
+    assert.ok(r.corrections <= 3, `${r.corrections} corrections`);
     assert.ok(r.drift < 0.05, `final drift ${r.drift.toFixed(3)} m`);
   });
 }

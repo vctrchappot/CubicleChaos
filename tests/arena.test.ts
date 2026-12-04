@@ -69,7 +69,13 @@ describe('arenas', () => {
         assert.ok(insideMap(map, s.x, s.y, s.z), `spawn ${s.x}/${s.y}/${s.z} inside`);
         assert.ok(isSpaceFree(world, s.x, s.y, s.z, 1.78), `spawn ${s.x}/${s.y}/${s.z} free`);
       }
-      for (const c of [...map.coffee, ...map.waypoints]) assert.ok(insideMap(map, c.x, c.y, c.z), `point ${c.x}/${c.y}/${c.z} inside`);
+      for (const c of [...map.coffee, ...map.mystery, ...map.waypoints]) assert.ok(insideMap(map, c.x, c.y, c.z), `point ${c.x}/${c.y}/${c.z} inside`);
+      // A mystery box must be reachable: room to stand and a floor right below.
+      assert.ok(map.mystery.length >= 4);
+      for (const b of map.mystery) {
+        assert.ok(isSpaceFree(world, b.x, b.y, b.z, 1.78), `box ${b.x}/${b.y}/${b.z} free`);
+        assert.ok(world.raycast({ x: b.x, y: b.y + 0.5, z: b.z }, { x: 0, y: -1, z: 0 }, 0.6), `box ${b.x}/${b.y}/${b.z} on a floor`);
+      }
     });
 
     test(`${map.name}: bots can reach every waypoint`, () => {
@@ -100,7 +106,7 @@ describe('arenas', () => {
     });
 
     test(`${map.name}: bots play a match with events`, () => {
-      const game = newGame({ mapId: map.id, events: 'on', rounds: 3, roundTime: 40 }, undefined, 11);
+      const game = newGame({ mapId: map.id, events: 'on', powerups: 'on', rounds: 3, roundTime: 40 }, undefined, 11);
       for (let id = 1; id <= 8; id++) {
         const bot = createBot(game, 'hard');
         game.addPlayer(id, `Bot ${id}`, bot.loadout, bot.brain);
@@ -108,15 +114,20 @@ describe('arenas', () => {
       game.start();
       const events: string[] = [];
       const ko = new Map<string, number>();
+      const rolled = new Map<string, number>();
       let ticks = 0;
       while ((game.phase as string) !== 'lobby' && ticks < 60 * 60 * 8) {
         game.tick();
         ticks++;
         if (game.event && events.length < game.round) events.push(game.event);
         if (!game.shouldSnapshot()) continue;
-        for (const e of game.collectSnapshot().events) if (e.k === 'ko') ko.set(e.source, (ko.get(e.source) ?? 0) + 1);
+        for (const e of game.collectSnapshot().events) {
+          if (e.k === 'ko') ko.set(e.source, (ko.get(e.source) ?? 0) + 1);
+          if (e.k === 'effect') rolled.set(e.effect, (rolled.get(e.effect) ?? 0) + 1);
+        }
       }
-      console.log(map.id, 'events', events, 'ko', Object.fromEntries(ko));
+      console.log(map.id, 'events', events, 'ko', Object.fromEntries(ko), 'boxes', Object.fromEntries(rolled));
+      assert.ok(rolled.size > 0, 'bots stumble into mystery boxes');
       assert.equal(game.phase, 'lobby');
       assert.equal(events.length, 3);
       assert.ok(events.every((e, i) => e !== events[i + 1]), 'no event twice in a row');

@@ -118,6 +118,10 @@ export class Audio {
       case 'splash': this.hiss(o, 'lowpass', 3000, 300, 0.5, 0.45); break;
       case 'deflect': this.tone(o, 'triangle', 1400, 900, 0.12, 0.2); break;
       case 'coffee': this.tone(o, 'sine', 660, 660, 0.1, 0.2); this.tone(o, 'sine', 990, 990, 0.18, 0.2, 0.09); break;
+      case 'box': this.tone(o, 'square', 392, 784, 0.12, 0.18); this.hiss(o, 'bandpass', 1200, 3000, 0.15, 0.2); break;
+      case 'tick': this.tone(o, 'square', 1000 * jitter, 900, 0.035, 0.08); break;
+      case 'win': for (const [i, f] of [523, 659, 784, 1047].entries()) this.tone(o, 'square', f, f, 0.14, 0.16, i * 0.07); break;
+      case 'lose': for (const [i, f] of [330, 277, 220].entries()) this.tone(o, 'sawtooth', f, f * 0.92, 0.22, 0.18, i * 0.16); break;
       case 'jump': this.tone(o, 'sine', 240, 380, 0.09, 0.08); break;
       case 'land': this.hiss(o, 'lowpass', 600, 100, 0.12, 0.3 * p); break;
       case 'step': this.hiss(o, 'lowpass', 500 * jitter, 120, 0.07, 0.14); break;

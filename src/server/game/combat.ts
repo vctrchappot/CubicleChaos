@@ -3,6 +3,7 @@ import type { V3 } from '../../shared/math.ts';
 import { Button, CROUCH_HEIGHT, STAND_HEIGHT, createMoveState, heightOf, isSpaceFree } from '../../shared/movement.ts';
 import type { HitSource } from '../../shared/protocol.ts';
 import type { Game } from './game.ts';
+import { activeEffect, effectTuning } from './powerups.ts';
 import { dropCarried } from './hands.ts';
 import { RAGDOLL_HALF, RAGDOLL_RADIUS } from './physics.ts';
 import { playerCenter, playerVelocity } from './queries.ts';
@@ -19,11 +20,15 @@ export function applyHit(game: Game, target: Player, hit: HitParams): boolean {
   if (!target.alive || !target.active) return false;
   const self = hit.attacker === target.id;
   if (target.protection > 0 && !self) return false;
+  if (activeEffect(target) === 'invincible') return false;
   const c = game.balance.combat;
 
   let knockback = 1 + (1 - target.nerves / c.maxNerves) * c.lowNervesKnockbackBonus + game.knockbackBonus;
   let damage = game.phase === 'playing' ? hit.damage : 0;
   let ragdoll = hit.ragdoll;
+  const effect = activeEffect(target);
+  knockback *= effectTuning(game, target)?.knockbackMul ?? 1;
+  if (effect === 'steady') ragdoll = 0;
   if (target.immunity > 0) {
     knockback *= c.immunityKnockbackMul;
     damage *= c.immunityDamageMul;
@@ -201,6 +206,7 @@ export function knockOut(game: Game, victim: Player, killerId: number, source: H
   stopReel(game, victim);
   if (!victim.ragdoll && !ringout) startRagdoll(game, victim, add(playerVelocity(victim), v3(0, 5, 0)), c.maxRagdoll);
   victim.alive = false;
+  victim.power = null;
   victim.nerves = 0;
   victim.bodyTimer = 2.6;
   victim.respawnTimer = c.respawnTime;

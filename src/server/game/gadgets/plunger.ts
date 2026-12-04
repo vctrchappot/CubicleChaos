@@ -5,6 +5,7 @@ import type { GadgetBehaviour } from './types.ts';
 
 /** Plunger harpoon: reels you to walls, or yanks players and furniture to you. */
 export const plunger: GadgetBehaviour = {
+  assisted: true,
   use({ game, player, state, pressed, eye, dir, viewTime }) {
     const cfg = game.balance.gadgets.plunger;
     if (!pressed || state.cd > 0) return;

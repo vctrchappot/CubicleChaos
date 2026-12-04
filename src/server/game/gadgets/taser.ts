@@ -52,6 +52,7 @@ function discharge({ game, player, eye, dir, viewTime }: GadgetContext): void {
 
 /** Short-range zapper with an audible wind-up that sends the target to the ceiling. */
 export const taser: GadgetBehaviour = {
+  assisted: true,
   use(ctx) {
     const { game, state, pressed, dt } = ctx;
     const cfg = game.balance.gadgets.taser;

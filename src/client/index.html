@@ -63,6 +63,13 @@
             <button type="button" data-value="off">Aus</button>
           </div>
         </div>
+        <div class="field">
+          <span>Glückskisten</span>
+          <div class="segmented" data-setting="powerups">
+            <button type="button" data-value="on">An</button>
+            <button type="button" data-value="off">Aus</button>
+          </div>
+        </div>
         <div class="field" data-only="ffa"><span>Runden</span><div class="stepper" data-setting="rounds" data-step="1"></div></div>
         <div class="field" data-only="lms"><span>Rundensiege bis zum Sieg</span><div class="stepper" data-setting="winsNeeded" data-step="1"></div></div>
         <div class="field"><span id="time-label">Rundenzeit (s)</span><div class="stepper" data-setting="roundTime" data-step="15"></div></div>
@@ -124,6 +131,11 @@
 
     <div id="banner"></div>
     <div id="subbanner"></div>
+    <div id="power" hidden>
+      <strong id="power-name"></strong>
+      <span id="power-hint"></span>
+      <div class="bar"><i id="power-fill"></i></div>
+    </div>
     <div id="toast"></div>
     <div id="hint"></div>
   </div>

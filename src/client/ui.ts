@@ -1,6 +1,7 @@
 import type { Balance } from '../shared/balance.ts';
 import { GADGETS, GADGET_IDS } from '../shared/content.ts';
 import { EVENTS } from '../shared/events.ts';
+import { EFFECTS, EFFECT_IDS } from '../shared/powerups.ts';
 import type { GadgetId } from '../shared/content.ts';
 import type { LobbyPlayer, Loadout, MatchSettings, MatchSnap, SelfState, ServerMessage } from '../shared/protocol.ts';
 
@@ -47,6 +48,9 @@ export class Ui {
   private bannerTimer = 0;
   private vignette = 0;
   private scoreKey = '';
+  /** Position of the slot machine while a mystery box is rolling. */
+  private reel = 0;
+  private reelTimer = 0;
   private readonly actions: UiActions;
 
   constructor(actions: UiActions, name: string, loadout: Loadout) {
@@ -202,7 +206,7 @@ export class Ui {
 
     const s = msg.settings;
     for (const control of document.querySelectorAll<HTMLElement>('.segmented')) {
-      const value = s[control.dataset.setting as 'mode' | 'botSkill' | 'mapId' | 'events'];
+      const value = s[control.dataset.setting as 'mode' | 'botSkill' | 'mapId' | 'events' | 'powerups'];
       for (const button of control.querySelectorAll('button')) {
         button.classList.toggle('active', button.dataset.value === value);
         button.disabled = !host;
@@ -225,7 +229,8 @@ export class Ui {
 
   // ---------------------------------------------------------------- HUD
 
-  hud(self: SelfState | null, match: MatchSnap, balance: Balance, locked: boolean, spectating: string, warning: string, dt: number): void {
+  /** Returns true when the slot machine advanced, so it can click audibly. */
+  hud(self: SelfState | null, match: MatchSnap, balance: Balance, locked: boolean, spectating: string, warning: string, dt: number): boolean {
     const players = this.lobby?.players ?? [];
     const timer = $('timer');
     const seconds = Math.ceil(match.timeLeft);
@@ -276,6 +281,33 @@ export class Ui {
     $('toast').classList.toggle('show', this.toastTimer > 0);
     this.vignette = Math.max(0, this.vignette - dt * 1.6);
     $('vignette').style.opacity = String(this.vignette);
+    return this.powerHud(self?.alive ? self.power : null, dt);
+  }
+
+  /** Slot machine while the box rolls, then the result with its remaining time. */
+  private powerHud(power: SelfState['power'], dt: number): boolean {
+    const card = $('power');
+    card.hidden = !power;
+    if (!power) {
+      this.reelTimer = 0;
+      return false;
+    }
+    let ticked = false;
+    if (!power.id) {
+      this.reelTimer -= dt;
+      if (this.reelTimer <= 0) {
+        this.reelTimer = 0.09;
+        this.reel = (this.reel + 1 + Math.floor(Math.random() * (EFFECT_IDS.length - 1))) % EFFECT_IDS.length;
+        ticked = true;
+      }
+    }
+    const effect = EFFECTS[power.id ?? EFFECT_IDS[this.reel]!];
+    card.className = power.id ? (effect.good ? 'good' : 'bad') : 'rolling';
+    card.style.setProperty('--effect', effect.color);
+    setText($('power-name'), effect.name);
+    setText($('power-hint'), power.id ? effect.hint : 'Glückskiste rattert …');
+    $('power-fill').style.width = `${power.id ? Math.max(0, Math.min(1, power.left / power.total)) * 100 : 100}%`;
+    return ticked;
   }
 
   private gadgetHud(self: SelfState, balance: Balance): void {

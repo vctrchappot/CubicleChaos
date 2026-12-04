@@ -8,6 +8,7 @@ import type { GameMap, LaunchPad } from '../../shared/maps/types.ts';
 import { add, clamp, makeRandom, round, scale, v3, viewDir } from '../../shared/math.ts';
 import { Button, createMoveState, heightOf, stepMovement } from '../../shared/movement.ts';
 import type { SoftObstacle } from '../../shared/movement.ts';
+import { effectMovement } from '../../shared/powerups.ts';
 import { PlayerFlag, SNAPSHOT_EVERY, TICK } from '../../shared/protocol.ts';
 import type {
   GameEvent, InputCmd, ItemSnap, Loadout, MatchSettings, MatchSnap, Phase, PlayerSnap, PropSnap, SelfState,
@@ -22,6 +23,7 @@ import { spawnItem, updateItems, updateReel } from './items.ts';
 import { MODES } from './modes/index.ts';
 import type { GameMode } from './modes/index.ts';
 import { Physics } from './physics.ts';
+import { activeEffect, assistAim, effectTuning, updateBoxes, updatePower } from './powerups.ts';
 import { breakGlass, breakGlassAhead, pushPropsWithPlayers, resetProp, updateProps } from './props.ts';
 import { playerCenter, playerEye, playerVelocity, targetable } from './queries.ts';
 import type { GadgetRuntime, Item, Player, Prop } from './types.ts';
@@ -74,6 +76,8 @@ export class Game {
   readonly items = new Map<number, Item>();
   readonly changedProps = new Set<number>();
   coffee: number[] = [];
+  /** Respawn countdown of each mystery box, 0 = available. */
+  boxes: number[] = [];
   private events: GameEvent[] = [];
   private idCounter = 1000;
 
@@ -115,6 +119,7 @@ export class Game {
       this.props.set(prop.id, prop);
     });
     this.coffee = this.map.coffee.map(() => 0);
+    this.boxes = this.map.mystery.map(() => 0);
   }
 
   dispose(): void {
@@ -137,7 +142,7 @@ export class Game {
       move: createMoveState(0, 1, 0), yaw: 0, pitch: 0, slot: 0, nerves: this.balance.combat.maxNerves,
       alive: false, ragdoll: null, immunity: 0, protection: 0, lastHit: null, lastDamage: -100,
       gadgets: this.createGadgets(loadout), carry: 0, carryMode: 'hands', carryTime: 0, charge: 0, charging: false,
-      shoveCd: 0, respawnTimer: 0, outside: 0, bodyTimer: 0, reel: null, inputs: [], inputCredit: 0, starve: 0,
+      shoveCd: 0, respawnTimer: 0, power: null, outside: 0, bodyTimer: 0, reel: null, inputs: [], inputCredit: 0, starve: 0,
       prevButtons: 0, firing: false, ack: 0, history: [], contact: new Map(),
       stats: { score: 0, roundScore: 0, kos: 0, deaths: 0, wins: 0 },
     };
@@ -167,6 +172,7 @@ export class Game {
       p.reel = null;
       p.active = false;
       p.alive = false;
+      p.power = null;
       p.bodyTimer = 0;
     } else {
       p.active = true;
@@ -239,6 +245,7 @@ export class Game {
     p.shoveCd = 0;
     p.bodyTimer = 0;
     p.respawnTimer = 0;
+    p.power = null;
     p.outside = 0;
     p.slot = clamp(p.slot, 0, 1);
     this.emit({ k: 'spawn', id: p.id, pos: v3(p.move.x, p.move.y, p.move.z) });
@@ -262,6 +269,7 @@ export class Game {
     this.winners = [];
     this.items.clear();
     this.coffee.fill(0);
+    this.boxes.fill(0);
     for (const p of this.players.values()) {
       dropCarried(this, p);
       removeRagdoll(this, p);
@@ -439,26 +447,40 @@ export class Game {
       const busy = updateHands(this, p, buttons, pressed, TICK);
       if (!busy) {
         const state = p.gadgets[p.slot]!;
-        GADGET_BEHAVIOURS[state.id].use({
+        const behaviour = GADGET_BEHAVIOURS[state.id];
+        const eye = playerEye(p);
+        const look = viewDir(p.yaw, p.pitch);
+        behaviour.use({
           game: this, player: p, state, held: (buttons & Button.Fire) !== 0, pressed: (pressed & Button.Fire) !== 0,
-          dt: TICK, eye: playerEye(p), dir: viewDir(p.yaw, p.pitch), viewTime,
+          dt: TICK, eye, dir: behaviour.assisted ? assistAim(this, p, eye, look, viewTime, this.projectileSpeed(state.id)) : look, viewTime,
         });
       }
       if (!p.alive || p.ragdoll) return;
       updateReel(this, p, pressed, TICK);
     }
 
-    const carried = p.carry ? this.props.get(p.carry) : undefined;
-    const speedMul = carried && p.carryMode === 'hands'
-      ? Math.max(0.55, 1 - carried.mass * this.movement.carrySpeedPenaltyPerKg)
-      : 1;
+    const fx = effectMovement(this.balance, activeEffect(p));
     const result = stepMovement(
       p.move, frozen ? 0 : buttons, p.yaw, TICK,
-      { world: this.world, pads: this.activePads(), obstacles: this.obstaclesFor(p), speedMul },
+      { world: this.world, pads: this.activePads(), obstacles: this.obstaclesFor(p), ...fx, speedMul: this.speedMulOf(p) },
       this.movement,
     );
     for (const id of result.glass) breakGlass(this, id, v3(p.move.vx, p.move.vy, p.move.vz));
     if (result.bounced) this.emit({ k: 'bounce', pos: v3(round(p.move.x, 2), round(p.move.y, 2), round(p.move.z, 2)) });
+  }
+
+  /** Carried weight and mystery box effects combined. */
+  private speedMulOf(p: Player): number {
+    const carried = p.carry ? this.props.get(p.carry) : undefined;
+    const weight = carried && p.carryMode === 'hands'
+      ? Math.max(0.55, 1 - carried.mass * this.balance.movement.carrySpeedPenaltyPerKg)
+      : 1;
+    return weight * effectMovement(this.balance, activeEffect(p)).speedMul;
+  }
+
+  private projectileSpeed(id: GadgetRuntime['id']): number {
+    const cfg: object = this.balance.gadgets[id];
+    return 'projectileSpeed' in cfg ? (cfg.projectileSpeed as number) : 0;
   }
 
   private processPlayers(): void {
@@ -493,15 +515,17 @@ export class Game {
     const c = this.balance.combat;
     p.immunity = Math.max(0, p.immunity - dt);
     p.protection = Math.max(0, p.protection - dt);
-    p.shoveCd = Math.max(0, p.shoveCd - dt);
+    updatePower(this, p, dt);
+    const rate = effectTuning(this, p)?.cooldownRate ?? 1;
+    p.shoveCd = Math.max(0, p.shoveCd - dt * rate);
     for (const g of p.gadgets) {
-      g.cd = Math.max(0, g.cd - dt);
-      g.locked = Math.max(0, g.locked - dt);
+      g.cd = Math.max(0, g.cd - dt * rate);
+      g.locked = Math.max(0, g.locked - dt * rate);
       if (this.time - g.lastFired > 0.1) g.heat = Math.max(0, g.heat - this.balance.gadgets.blower.coolPerSecond * dt);
       const behaviour = GADGET_BEHAVIOURS[g.id];
       const max = behaviour.maxCharges?.(this) ?? 1;
       if (g.charges < max) {
-        g.recharge += dt;
+        g.recharge += dt * rate;
         if (g.recharge >= (behaviour.rechargeTime?.(this) ?? 1)) {
           g.charges++;
           g.recharge = 0;
@@ -615,6 +639,7 @@ export class Game {
     updateItems(this, dt);
     this.updateBodyContact();
     this.updateCoffee(dt);
+    updateBoxes(this, dt);
 
     for (const p of this.players.values()) {
       p.history.push({ time: this.time, x: p.move.x, y: p.move.y, z: p.move.z, h: heightOf(p.move) });
@@ -671,6 +696,8 @@ export class Game {
       yaw: round(p.yaw), pitch: round(p.pitch), f: flags, n: Math.max(0, Math.ceil(p.nerves)),
       g: p.gadgets[p.slot]!.id, carry: p.carry,
     };
+    const effect = p.alive ? activeEffect(p) : null;
+    if (effect) snap.fx = effect;
     if (p.ragdoll) {
       const q = p.ragdoll.body.rotation();
       snap.q = [round(q.x), round(q.y), round(q.z), round(q.w)];
@@ -679,10 +706,10 @@ export class Game {
   }
 
   selfState(p: Player): SelfState {
-    const carried = p.carry ? this.props.get(p.carry) : undefined;
+    const power = p.power;
     return {
       move: p.move,
-      speedMul: carried && p.carryMode === 'hands' ? Math.max(0.55, 1 - carried.mass * this.balance.movement.carrySpeedPenaltyPerKg) : 1,
+      speedMul: this.speedMulOf(p),
       nerves: Math.max(0, Math.ceil(p.nerves)),
       alive: p.alive,
       ragdoll: !!p.ragdoll,
@@ -694,12 +721,15 @@ export class Game {
       charge: round(p.charge, 2),
       respawnIn: !p.alive && this.mode.respawns && this.phase === 'playing' ? round(Math.max(0, p.respawnTimer), 1) : -1,
       protected: p.protection > 0,
+      power: power
+        ? { id: activeEffect(p), left: round(Math.max(0, power.left), 1), total: power.total }
+        : null,
     };
   }
 
   /** Shared part of a snapshot. Clears the pending events and prop changes. */
   collectSnapshot(): {
-    players: PlayerSnap[]; props: PropSnap[]; items: ItemSnap[]; coffee: number[]; match: MatchSnap; events: GameEvent[];
+    players: PlayerSnap[]; props: PropSnap[]; items: ItemSnap[]; coffee: number[]; boxes: number[]; match: MatchSnap; events: GameEvent[];
   } {
     const players = [...this.players.values()].filter((p) => p.active && (p.alive || p.ragdoll)).map((p) => this.playerSnap(p));
     const props: PropSnap[] = [];
@@ -714,9 +744,10 @@ export class Game {
       v: [round(i.vel.x, 2), round(i.vel.y, 2), round(i.vel.z, 2)],
     }));
     const coffee = this.coffee.flatMap((cd, i) => (cd <= 0 ? [i] : []));
+    const boxes = this.settings.powerups === 'on' ? this.boxes.flatMap((cd, i) => (cd <= 0 ? [i] : [])) : [];
     const events = this.events;
     this.events = [];
-    return { players, props, items, coffee, match: this.matchState(), events };
+    return { players, props, items, coffee, boxes, match: this.matchState(), events };
   }
 
   shouldSnapshot(): boolean {

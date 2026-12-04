@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { DEFAULT_BALANCE } from '../shared/balance.ts';
 import { EVENTS } from '../shared/events.ts';
 import { insideMap } from '../shared/maps/index.ts';
+import { EFFECTS } from '../shared/powerups.ts';
 import type { GadgetId, PropType } from '../shared/content.ts';
 import { clamp, viewDir } from '../shared/math.ts';
 import type { V3 } from '../shared/math.ts';
@@ -320,6 +321,20 @@ export class Session {
         this.audio.play('coffee', e.pos);
         if (mine(e.id)) this.ui.toast('☕ Nerven gestärkt');
         break;
+      case 'powerup':
+        this.audio.play('box', mine(e.id) ? undefined : e.pos);
+        this.effects.burst({ x: e.pos.x, y: e.pos.y + 0.75, z: e.pos.z }, { count: 28, colors: ['#ffc53d', '#ffffff', '#ff8b3d'], speed: 5, size: 0.09, life: 0.7 });
+        break;
+      case 'effect': {
+        const effect = EFFECTS[e.effect];
+        const pos = this.playerPosition(e.id);
+        if (mine(e.id)) {
+          this.audio.play(effect.good ? 'win' : 'lose');
+        } else if (pos) {
+          this.effects.word(`${effect.name.toUpperCase()}!`, { x: pos.x, y: pos.y + 0.8, z: pos.z }, effect.color, 0.8);
+        }
+        break;
+      }
       case 'spawn':
         this.effects.burst({ x: e.pos.x, y: e.pos.y + 0.9, z: e.pos.z }, { count: 18, colors: ['#ffffff', '#7cf2e0'], speed: 3, size: 0.09, life: 0.5, gravity: -2 });
         if (mine(e.id)) {
@@ -425,10 +440,10 @@ export class Session {
       this.updateItems(snap);
       firstPerson = this.updateCamera(snap, dt);
       this.updateCharacters(snap, dt, firstPerson);
-      this.level.update(this.time, snap.coffee);
+      this.level.update(this.time, snap.coffee, snap.boxes);
     } else {
       this.orbitCamera();
-      this.level.update(this.time, [0, 1, 2, 3]);
+      this.level.update(this.time, [0, 1, 2, 3], []);
     }
 
     this.renderer.clear();
@@ -457,7 +472,8 @@ export class Session {
 
     if (this.inGame && snap) {
       const spectated = !self?.alive && !self?.ragdoll ? (this.ui.player(this.spectate)?.name ?? '') : '';
-      this.ui.hud(self ?? null, snap.match, this.replica.balance, this.input.locked, snap.match.mode === 'lms' ? spectated : '', this.boundsWarning(snap, dt), dt);
+      const ticked = this.ui.hud(self ?? null, snap.match, this.replica.balance, this.input.locked, snap.match.mode === 'lms' ? spectated : '', this.boundsWarning(snap, dt), dt);
+      if (ticked) this.audio.play('tick');
       this.ui.scoreboard(this.input.scoreboard || snap.match.phase === 'roundEnd' || snap.match.phase === 'matchEnd', snap.match);
       if (snap.match.phase === 'matchEnd' && this.input.locked) this.input.unlock();
     }
@@ -666,7 +682,7 @@ export class Session {
         crouch: !!(f & PlayerFlag.Crouch), slide: !!(f & PlayerFlag.Slide), ground: !!(f & PlayerFlag.Ground),
         ragdoll: !!(f & PlayerFlag.Ragdoll), quaternion: view.q, gadget: view.snap.g as GadgetId,
         carrying: view.snap.carry > 0, firing: !!(f & PlayerFlag.Firing),
-        immune: !!(f & PlayerFlag.Immune), protected: !!(f & PlayerFlag.Protected),
+        immune: !!(f & PlayerFlag.Immune), protected: !!(f & PlayerFlag.Protected), effect: view.snap.fx,
       };
       entry.model.update(pose, dt, this.time, this.replica.world);
       // Right in front of the camera a name tag would fill the screen.

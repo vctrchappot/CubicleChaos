@@ -100,6 +100,13 @@ function nearbyProp(game: Game, p: Player, range: number): V3 | null {
   return best;
 }
 
+function nearbyBox(game: Game, pos: V3): V3 | undefined {
+  if (game.settings.powerups !== 'on' || game.phase !== 'playing') return undefined;
+  return game.map.mystery.find(
+    (b, i) => game.boxes[i]! <= 0 && Math.abs(b.y - pos.y) < 0.6 && Math.hypot(b.x - pos.x, b.z - pos.z) < 7 && walkable(game.world, pos, b),
+  );
+}
+
 /** Produces one input per tick, exactly like a human client would. */
 export function think(game: Game, p: Player, bot: BotBrain, dt: number): InputCmd {
   const r = game.random;
@@ -192,13 +199,17 @@ export function think(game: Game, p: Player, bot: BotBrain, dt: number): InputCm
   bot.yaw = lerpAngle(bot.yaw, lookYaw, turn);
   bot.pitch += ((visible ? wantPitch : 0) - bot.pitch) * turn;
 
+  // A mystery box around the corner is too tempting to ignore.
+  const box = p.power ? undefined : nearbyBox(game, pos);
+  if (box) goal = box;
+
   // Movement relative to the world, converted to keys relative to the view.
   const toGoal = { x: goal.x - pos.x, z: goal.z - pos.z };
   const gl = Math.hypot(toGoal.x, toGoal.z) || 1;
   let mx = toGoal.x / gl;
   let mz = toGoal.z / gl;
   const preferred = gadget === 'blower' || gadget === 'extinguisher' ? 2.5 : gadget === 'taser' ? 4 : 5.5;
-  if (direct && distance < preferred + 1) {
+  if (!box && direct && distance < preferred + 1) {
     const back = distance < preferred - 1.5 ? -0.6 : 0.15;
     const side = bot.strafe * 0.9;
     const nx = mx * back - mz * side;

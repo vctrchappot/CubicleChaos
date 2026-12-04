@@ -7,6 +7,7 @@ import type { GadgetBehaviour } from './types.ts';
 
 /** Burst of foam: shoves everything away and propels the user the other way. */
 export const extinguisher: GadgetBehaviour = {
+  assisted: true,
   maxCharges: (game) => game.balance.gadgets.extinguisher.charges,
   rechargeTime: (game) => game.balance.gadgets.extinguisher.rechargeTime,
   use({ game, player, state, pressed, eye, dir }) {

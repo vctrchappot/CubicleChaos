@@ -8,7 +8,7 @@ import { DEFAULT_SETTINGS } from '../src/server/room.ts';
 
 export function newGame(settings: Partial<MatchSettings> = {}, balance: Balance = DEFAULT_BALANCE, seed = 1): Game {
   // Tests aim at fixed spots, so they run on the office without round events unless they ask for more.
-  return new Game(balance, { ...DEFAULT_SETTINGS, mapId: 'office', events: 'off', ...settings }, seed);
+  return new Game(balance, { ...DEFAULT_SETTINGS, mapId: 'office', events: 'off', powerups: 'off', ...settings }, seed);
 }
 
 /** Puts the game into live play without waiting for the countdown. */

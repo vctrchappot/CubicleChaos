@@ -64,6 +64,8 @@ export interface GameMap {
   spawns: SpawnPoint[];
   pads: LaunchPad[];
   coffee: V3[];
+  /** Places where mystery boxes appear. */
+  mystery: V3[];
   waypoints: Waypoint[];
   decorations: Decoration[];
 }

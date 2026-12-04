@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import type { GadgetId } from '../../shared/content.ts';
 import { clamp } from '../../shared/math.ts';
+import { EFFECTS } from '../../shared/powerups.ts';
+import type { EffectId } from '../../shared/powerups.ts';
 import type { CollisionWorld } from '../../shared/world.ts';
 import { bake, box, disposeTree, group, mat, sphere, textTexture } from './build.ts';
 import { gadgetModel } from './models.ts';
@@ -29,6 +31,8 @@ export interface CharacterPose {
   firing: boolean;
   immune: boolean;
   protected: boolean;
+  /** Active mystery box effect. */
+  effect?: EffectId;
 }
 
 interface Limb { mesh: THREE.Mesh; from: () => THREE.Vector3; to: () => THREE.Vector3 }
@@ -49,6 +53,8 @@ export class Character {
   private readonly handR: THREE.Mesh;
   private readonly shoes: THREE.Mesh[];
   private readonly shield: THREE.Mesh;
+  private readonly ring: THREE.Mesh;
+  private readonly gem: THREE.Mesh;
   private readonly tag: THREE.Sprite;
   private readonly gadgetHolder = new THREE.Group();
   private gadget: GadgetId | null = null;
@@ -118,6 +124,13 @@ export class Character {
     this.handR = sphere(0.085, skin);
     this.shoes = [box(0.15, 0.1, 0.26, '#22252c'), box(0.15, 0.1, 0.26, '#22252c')];
 
+    // Mystery box effect: a ring at the feet and a gem above the head.
+    const glow = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.8 });
+    this.ring = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.04, 6, 24), glow);
+    this.ring.rotation.x = Math.PI / 2;
+    this.gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.12), glow);
+    this.ring.visible = this.gem.visible = false;
+
     this.shield = new THREE.Mesh(
       new THREE.IcosahedronGeometry(0.95, 1),
       new THREE.MeshBasicMaterial({ color: '#ffffff', wireframe: true, transparent: true, opacity: 0.35 }),
@@ -127,7 +140,7 @@ export class Character {
     this.tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: label.texture, depthTest: true, transparent: true }));
     this.tag.scale.set(0.24 * label.aspect, 0.24, 1);
 
-    this.root.add(this.torso, this.head, this.handL, this.handR, ...this.shoes, this.shield, this.tag, this.gadgetHolder);
+    this.root.add(this.torso, this.head, this.handL, this.handR, ...this.shoes, this.shield, this.ring, this.gem, this.tag, this.gadgetHolder);
   }
 
   setNameVisible(visible: boolean): void {
@@ -327,12 +340,23 @@ export class Character {
     this.gadgetHolder.rotation.set(pose.pitch, pose.yaw, 0, 'YXZ');
     if (pose.firing) this.gadgetHolder.position.y += (Math.random() - 0.5) * 0.04;
 
-    this.shield.visible = (pose.immune || pose.protected) && !pose.ragdoll;
+    const effect = pose.effect ? EFFECTS[pose.effect] : null;
+    this.ring.visible = this.gem.visible = !!effect;
+    if (effect) {
+      (this.ring.material as THREE.MeshBasicMaterial).color.set(effect.color);
+      this.ring.position.set(this.torso.position.x, pose.y + 0.08, this.torso.position.z);
+      this.ring.scale.setScalar(1 + Math.sin(time * 6) * 0.1);
+      this.gem.position.set(j[J.Head]!.x, j[J.Head]!.y + 0.72 + Math.sin(time * 3) * 0.05, j[J.Head]!.z);
+      this.gem.rotation.y = time * 3;
+    }
+    const invincible = pose.effect === 'invincible';
+
+    this.shield.visible = (pose.immune || pose.protected || invincible) && !pose.ragdoll;
     if (this.shield.visible) {
       this.shield.position.copy(this.torso.position);
       this.shield.rotation.y = time * 2;
       const material = this.shield.material as THREE.MeshBasicMaterial;
-      material.color.set(pose.protected ? '#7cf2e0' : '#ffffff');
+      material.color.set(invincible ? EFFECTS.invincible.color : pose.protected ? '#7cf2e0' : '#ffffff');
       material.opacity = 0.2 + Math.sin(time * 14) * 0.1;
     }
     this.tag.position.set(j[J.Head]!.x, j[J.Head]!.y + 0.46, j[J.Head]!.z);

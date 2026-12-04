@@ -4,6 +4,8 @@ import { createCollisionWorld, getMap } from '../shared/maps/index.ts';
 import type { GameMap } from '../shared/maps/types.ts';
 import { clamp, lerp, lerpAngle } from '../shared/math.ts';
 import { CROUCH_HEIGHT, STAND_HEIGHT, createMoveState, stepMovement } from '../shared/movement.ts';
+import { effectMovement } from '../shared/powerups.ts';
+import type { EffectId } from '../shared/powerups.ts';
 import type { MoveEnv, MoveResult, MoveState, PadZone, SoftObstacle } from '../shared/movement.ts';
 import { PlayerFlag, TICK } from '../shared/protocol.ts';
 import type { InputCmd, PlayerSnap, PropSnap, ServerMessage, Snapshot } from '../shared/protocol.ts';
@@ -47,6 +49,7 @@ export class Replica {
   error = { x: 0, y: 0, z: 0 };
   private predicting = false;
   speedMul = 1;
+  private effect: EffectId | null = null;
 
   constructor(balance: Balance) {
     this.balance = balance;
@@ -176,7 +179,8 @@ export class Replica {
       const s = list[list.length - 1]!.s;
       obstacles.push({ x: s[1], y: s[2] - 0.45, z: s[3], radius: 0.28, height: 0.9 });
     }
-    return { world: this.world, pads: this.pads(), obstacles, speedMul: this.speedMul };
+    const { jumpMul, mirror } = effectMovement(this.balance, this.effect);
+    return { world: this.world, pads: this.pads(), obstacles, speedMul: this.speedMul, jumpMul, mirror };
   }
 
   private simulate(state: MoveState, cmd: InputCmd, env: MoveEnv): MoveResult {
@@ -210,6 +214,7 @@ export class Replica {
       return;
     }
     this.speedMul = self.speedMul;
+    this.effect = self.power?.id ?? null;
     const before = this.predicted;
     const state = { ...self.move };
     const env = this.environment(myId);

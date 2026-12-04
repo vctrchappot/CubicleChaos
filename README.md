@@ -116,6 +116,25 @@ selbst angreift.
 Dazu immer die Hände: greifen, werfen, schubsen. Gewicht und Tempo eines Gegenstands bestimmen die
 Wirkung. Gasflaschen explodieren, der Wasserspender hinterlässt eine rutschige Pfütze, Glas bricht.
 
+### Glückskisten
+
+Die gelben Fragezeichen-Würfel sind ein Glücksspiel: Beim Aufsammeln rattert kurz eine Anzeige,
+dann gilt für einige Sekunden ein zufälliger Effekt. Etwa zwei von drei Kisten sind gut.
+
+| Gut | Wirkung | Fies | Wirkung |
+| --- | --- | --- | --- |
+| Standfest | wenig Rückstoss, kein Umfallen | Gummibeine | langsam |
+| Schnellfeuer | Gadgets laden rasch, kein Überhitzen | Federleicht | Treffer schleudern weiter |
+| Zielhilfe | Gadgets lenken leicht aufs Ziel | Ladehemmung | Gadgets laden zäh |
+| Unantastbar (selten) | Treffer prallen ab, Abstürzen geht trotzdem | Verdreht | Lauftasten vertauscht |
+| Turbo | schneller | | |
+| Sprungfedern | höher springen | | |
+
+Wer schon einen Effekt hat und eine neue Kiste nimmt, ersetzt ihn. Beim Ausscheiden verfällt er.
+Andere erkennen Effekte am farbigen Ring und an der Raute über dem Kopf. In der Lobby lassen sich
+die Kisten abschalten; Dauer, Stärke und Häufigkeit stehen unter `powerups` in
+`config/balance.json` (`weight: 0` entfernt einen Effekt).
+
 ### Karten und Rundenereignisse
 
 - **Etage 42:** Grossraumbüro mit Galerien, Liftschacht und Dachterrasse.
@@ -153,6 +172,7 @@ Schlüssel oder falsche Typen werden beim Start gemeldet und ignoriert.
 src/shared/    von Client und Server genutzt
   movement.ts    deterministische Spielerbewegung (Vorhersage = Serverrechnung)
   events.ts      Rundenereignisse
+  powerups.ts    Effekte der Glückskisten
   world.ts       statische Kollision (Boxen, Glas) und Raycasts
   protocol.ts    alle Netzwerknachrichten
   content.ts     Namen, Farben und Kollisionsformen von Gadgets und Gegenständen
@@ -194,10 +214,14 @@ kleiner Controller in `shared/movement.ts`, damit Client und Server exakt gleich
    `session.ts` und `audio.ts`.
 
 **Neue Map:** Datei in `src/shared/maps/` mit dem `MapBuilder` anlegen (Boxen, Glas, Möbel, Spawns,
-Sprungkissen, Kaffee, Wegpunkte für Bots, erlaubte Zonen mit `m.zone(…)`) und in
+Sprungkissen, Kaffee, Glückskisten, Wegpunkte für Bots, erlaubte Zonen mit `m.zone(…)`) und in
 `maps/index.ts` eintragen. `m.furniture(…)` setzt eine Kollisionsbox, die als Möbelmodell gezeichnet
 wird, `m.model(…)` reine Deko. Für die Lobby kommt ein Knopf in `index.html` dazu.
 `tests/arena.test.ts` prüft jede Karte (Spawns frei, Wegpunkte erreichbar, Möbel stabil).
+
+**Neuer Glückskisten-Effekt:** Eintrag in `src/shared/powerups.ts`, Werte unter `powerups.effects` in
+`balance.json`; was nicht nur Tempo, Sprung, Rückstoss oder Abklingzeit ändert, braucht Logik in
+`server/game/powerups.ts`.
 
 **Neuer Modus:** `GameMode` in `src/server/game/modes/` implementieren, in `modes/index.ts`
 registrieren, `ModeId` in `protocol.ts` ergänzen, in `Room.updateSettings` zulassen und in der Lobby

@@ -24,5 +24,7 @@ export interface GadgetContext {
 export interface GadgetBehaviour {
   maxCharges?: (game: Game) => number;
   rechargeTime?: (game: Game) => number;
+  /** The aim assist effect may bend the direction. */
+  assisted?: boolean;
   use(ctx: GadgetContext): void;
 }
