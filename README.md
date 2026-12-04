@@ -39,6 +39,7 @@ Nach `npm install` läuft alles ohne Internet.
 | `npm run serve` | startet den bereits gebauten Server ohne neu zu bauen |
 | `node dist/server.mjs --port 8080` | anderer Port (auch Umgebungsvariable `PORT`) |
 | `node dist/server.mjs --no-open` | Browser nicht automatisch öffnen |
+| `node dist/server.mjs --no-firewall` | unter Windows den Port nicht automatisch freigeben |
 | `node dist/server.mjs --balance datei.json` | eigene Balance-Datei |
 | `node dist/server.mjs --allow-duplicates` | mehrere Spieler pro Gerät (zum Ausprobieren) |
 
@@ -49,18 +50,16 @@ kopieren und dort mit `node server.mjs` starten, ohne `npm install`.
 
 ### Wenn die anderen nicht draufkommen
 
-- Fragt Windows beim ersten Start nach der Firewall: Zugriff erlauben.
-- Windows fragt nicht immer, sondern blockiert teils stillschweigend (vor allem, wenn das Netz als
-  «Öffentlich» gilt). Dann in einer PowerShell **als Administrator** den Port für das eigene Subnetz
-  freigeben:
-
-  ```powershell
-  New-NetFirewallRule -DisplayName "Cubicle Chaos" -Direction Inbound -Protocol TCP -LocalPort 3000 -RemoteAddress LocalSubnet -Action Allow
-  # später wieder entfernen:
-  Remove-NetFirewallRule -DisplayName "Cubicle Chaos"
-  ```
-
-  An Schul- oder Firmennetzen vorher klären, ob das erlaubt ist.
+- **Windows:** Beim Start gibt der Server seinen Port selbst frei und schliesst ihn beim Beenden
+  wieder (auch bei geschlossenem Fenster oder Absturz). Dafür erscheint eine Adminabfrage; wer sie
+  ablehnt, kann trotzdem spielen, aber andere kommen meist nicht drauf. Die Regel heisst
+  «Cubicle Chaos (Port 3000)» und erlaubt nur `node.exe`, nur diesen Port und nur das eigene
+  Subnetz. Wird der Rechner mitten im Spiel ausgeschaltet, bleibt sie bis zum nächsten Start liegen.
+  Abschalten mit `--no-firewall`. An Schul- oder Firmennetzen vorher klären, ob das erlaubt ist.
+- Wer früher von Hand eine Regel «Cubicle Chaos» angelegt hat, entfernt sie in einer PowerShell
+  als Administrator: `Remove-NetFirewallRule -DisplayName "Cubicle Chaos"`.
+- Hat jemand eine frühere Firewall-Abfrage zu Node.js mit «Abbrechen» beantwortet, gibt es eine
+  Sperrregel, die Vorrang hat. Sie muss in der Windows-Firewall von Hand gelöscht werden.
 - Auf Firmenrechnern kann die Firewall eingehende Verbindungen zentral sperren. Dann braucht es
   eine Freigabe durch die IT oder einen anderen Host-Rechner.
 - Gäste-WLANs trennen Geräte oft voneinander («Client Isolation»).

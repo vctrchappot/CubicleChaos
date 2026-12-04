@@ -4,6 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_BALANCE, mergeBalance } from '../shared/balance.ts';
 import type { Balance } from '../shared/balance.ts';
+import { openFirewall } from './firewall.ts';
 import { startServer } from './server.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -68,11 +69,16 @@ const lines = [
     ? server.urls.map((url, i) => `  ${i === 0 ? 'Freunde:    ' : '  oder:     '} ${url}`)
     : ['  Keine Netzwerkadresse gefunden: Bist du mit einem LAN/WLAN verbunden?']),
   '',
-  '  Kommen die anderen nicht drauf? Meist blockiert die Firewall (siehe README).',
+  '  Kommen die anderen nicht drauf? Siehe «Wenn die anderen nicht draufkommen» im README.',
   '  Beenden mit Ctrl+C.',
   '',
 ];
 console.log(lines.join('\n'));
+// Only for a person at a terminal: scripts and tests must not trigger admin prompts.
+if (process.platform === 'win32' && process.stdout.isTTY && !process.argv.includes('--no-firewall')) {
+  console.log('  Windows fragt gleich nach Adminrechten, um den Port freizugeben.\n');
+  void openFirewall(server.port).then((report) => console.log(report.map((line) => `  ${line}`).join('\n')));
+}
 if (!process.argv.includes('--no-open')) openBrowser(local);
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {

@@ -63,7 +63,7 @@ if (tests) {
     let child;
     return () => {
       child?.kill();
-      child = spawn(process.execPath, [join(dist, 'server.mjs'), '--no-open'], { stdio: 'inherit' });
+      child = spawn(process.execPath, [join(dist, 'server.mjs'), '--no-open', '--no-firewall'], { stdio: 'inherit' });
     };
   })();
   const contexts = [
