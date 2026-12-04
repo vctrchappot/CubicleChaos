@@ -1,0 +1,688 @@
+import * as THREE from 'three';
+import { DEFAULT_BALANCE } from '../shared/balance.ts';
+import type { GadgetId, PropType } from '../shared/content.ts';
+import { clamp, viewDir } from '../shared/math.ts';
+import type { V3 } from '../shared/math.ts';
+import { CROUCH_EYE, STAND_EYE } from '../shared/movement.ts';
+import type { MoveResult } from '../shared/movement.ts';
+import { PlayerFlag, TICK } from '../shared/protocol.ts';
+import type { GameEvent, ItemSnap, ServerMessage, Snapshot } from '../shared/protocol.ts';
+import type { Audio } from './audio.ts';
+import type { Input } from './input.ts';
+import type { Net } from './net.ts';
+import type { Prefs } from './prefs.ts';
+import { Character } from './render/character.ts';
+import type { CharacterPose } from './render/character.ts';
+import { bake, disposeTree } from './render/build.ts';
+import { Effects } from './render/effects.ts';
+import { Level } from './render/level.ts';
+import { itemModel, propModel } from './render/models.ts';
+import { ViewModel } from './render/viewmodel.ts';
+import { Replica } from './replica.ts';
+import type { Ui } from './ui.ts';
+
+const KO_VERBS: Record<string, string> = {
+  boxer: 'hat ausgeboxt:', taser: 'hat gebrutzelt:', blower: 'hat weggepustet:', extinguisher: 'hat eingeschäumt:',
+  banana: 'hat ausrutschen lassen:', pad: 'hat katapultiert:', plunger: 'hat abgepümpelt:', gravity: 'hat möbliert:',
+  shove: 'hat weggeschubst:', prop: 'hat mit Büromaterial erledigt:', explosion: 'hat gesprengt:', bowling: 'hat umgekegelt:',
+  fall: 'hat fliegen lassen:', impact: 'hat plattgemacht:', drain: 'hat ausgesessen:', slide: 'hat umgegrätscht:',
+};
+const SELF_VERBS: Record<string, string> = {
+  fall: 'ist aus dem Fenster gefallen', impact: 'hat sich selbst erledigt', explosion: 'hat sich gesprengt', drain: 'hat den Feueralarm verschlafen',
+};
+const HIT_WORDS: Record<string, [string, string]> = {
+  boxer: ['POW!', '#ff6b6f'], prop: ['KLONK!', '#ffd53d'], shove: ['KLATSCH!', '#ffffff'], bowling: ['STRIKE!', '#7cf2e0'],
+  extinguisher: ['PFFFT!', '#ffffff'], plunger: ['PLOPP!', '#6cc4ff'], slide: ['GRÄTSCH!', '#ffffff'], taser: ['ZAPP!', '#ffe94a'],
+};
+
+/** Everything that happens once connected: rendering, prediction and feedback. */
+export class Session {
+  private readonly renderer: THREE.WebGLRenderer;
+  private readonly scene = new THREE.Scene();
+  private readonly camera = new THREE.PerspectiveCamera(68, 1, 0.05, 700);
+  private readonly sun: THREE.DirectionalLight;
+  private readonly effects: Effects;
+  private readonly viewModel = new ViewModel();
+  private level: Level;
+  private replica = new Replica(DEFAULT_BALANCE);
+  private readonly characters = new Map<number, { model: Character; color: string; name: string }>();
+  private readonly props = new Map<number, THREE.Group>();
+  private readonly items = new Map<number, { model: THREE.Group; kind: string; line?: THREE.Line }>();
+
+  private myId = 0;
+  private seq = 0;
+  private accumulator = 0;
+  private last = performance.now();
+  private time = 0;
+  private inGame = false;
+  private eyeHeight = STAND_EYE;
+  private stepOffset = 0;
+  private lastFeetY = 0;
+  private stepTimer = 0;
+  private fovKick = 0;
+  private thirdPerson = 0;
+  private spectate = 0;
+  private lastFlags = new Map<number, number>();
+  private readonly prefs: Prefs;
+  private readonly input: Input;
+  private readonly audio: Audio;
+  private readonly ui: Ui;
+  private readonly net: () => Net | null;
+
+  constructor(canvas: HTMLCanvasElement, prefs: Prefs, input: Input, audio: Audio, ui: Ui, net: () => Net | null) {
+    this.prefs = prefs;
+    this.input = input;
+    this.audio = audio;
+    this.ui = ui;
+    this.net = net;
+
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.autoClear = false;
+
+    this.scene.background = new THREE.Color('#a9d6ea');
+    this.scene.fog = new THREE.Fog('#a9d6ea', 60, 240);
+    this.scene.add(new THREE.HemisphereLight('#ffffff', '#9a8f7e', 1.9));
+    this.sun = new THREE.DirectionalLight('#fff0d6', 1.7);
+    this.sun.position.set(14, 30, 10);
+    const shadow = this.sun.shadow;
+    shadow.mapSize.set(2048, 2048);
+    Object.assign(shadow.camera, { left: -30, right: 30, top: 26, bottom: -26, near: 5, far: 70 });
+    shadow.bias = -0.0008;
+    shadow.normalBias = 0.03;
+    this.scene.add(this.sun);
+    this.setShadows(prefs.shadows);
+
+    this.effects = new Effects(this.scene);
+    this.level = new Level(this.scene, this.replica.map);
+
+    window.addEventListener('resize', () => this.resize());
+    this.resize();
+
+    input.onClick = () => this.cycleSpectator();
+    input.onUnlock = () => {
+      if (this.inGame && this.replica.latest?.match.phase !== 'matchEnd') this.ui.menu(true);
+    };
+    input.onFirstLock = () => this.ui.menu(false);
+
+    requestAnimationFrame(() => this.frame());
+  }
+
+  setShadows(enabled: boolean): void {
+    this.renderer.shadowMap.enabled = enabled;
+    this.sun.castShadow = enabled;
+    this.scene.traverse((o) => {
+      if (o instanceof THREE.Mesh) (o.material as THREE.Material).needsUpdate = true;
+    });
+  }
+
+  private resize(): void {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = this.viewModel.camera.aspect = w / Math.max(1, h);
+    this.viewModel.camera.updateProjectionMatrix();
+  }
+
+  reset(): void {
+    this.inGame = false;
+    this.clearEntities();
+  }
+
+  private clearEntities(): void {
+    for (const c of this.characters.values()) c.model.dispose();
+    this.characters.clear();
+    for (const p of this.props.values()) disposeTree(p);
+    this.props.clear();
+    for (const id of [...this.items.keys()]) this.removeItem(id);
+    this.lastFlags.clear();
+  }
+
+  // ---------------------------------------------------------------- messages
+
+  handle(msg: ServerMessage): void {
+    switch (msg.t) {
+      case 'welcome':
+        this.myId = this.ui.myId = msg.id;
+        this.replica = new Replica(msg.balance);
+        this.seq = 0;
+        this.clearEntities();
+        this.ui.setShareUrls(msg.urls);
+        break;
+      case 'lobby': {
+        this.ui.updateLobby(msg);
+        const playing = msg.phase !== 'lobby';
+        if (playing && !this.inGame) this.enterGame();
+        else if (!playing) this.enterLobby();
+        break;
+      }
+      case 'world': {
+        if (this.replica.map.id !== msg.mapId) {
+          this.level.dispose();
+          this.replica.applyWorld(msg);
+          this.level = new Level(this.scene, this.replica.map);
+        } else {
+          this.replica.applyWorld(msg);
+        }
+        this.clearEntities();
+        this.level.setBroken(this.replica.world.broken);
+        for (const p of msg.props) {
+          const model = bake(propModel(p.type as PropType));
+          this.scene.add(model);
+          this.props.set(p.id, model);
+        }
+        break;
+      }
+      case 's':
+        this.replica.push(msg, this.myId);
+        this.events(msg);
+        break;
+    }
+  }
+
+  private enterGame(): void {
+    this.inGame = true;
+    this.input.enabled = true;
+    this.ui.clearFeed();
+    this.ui.screen('game');
+  }
+
+  private enterLobby(): void {
+    if (this.inGame) {
+      this.clearEntities();
+      this.replica.latest = null;
+    }
+    this.inGame = false;
+    this.input.enabled = false;
+    this.input.unlock();
+    this.ui.screen('lobby');
+  }
+
+  // ---------------------------------------------------------------- events
+
+  private events(snap: Snapshot): void {
+    for (const e of snap.events) this.event(e, snap);
+  }
+
+  private playerPosition(id: number): V3 | null {
+    const s = this.replica.latest?.players.find((p) => p.id === id);
+    return s ? { x: s.p[0], y: s.p[1], z: s.p[2] } : null;
+  }
+
+  private event(e: GameEvent, snap: Snapshot): void {
+    const mine = (id: number) => id === this.myId;
+    // A hidden tab renders nothing; only keep events that change state.
+    if (document.hidden && e.k !== 'glass' && e.k !== 'spawn' && e.k !== 'ko') return;
+    switch (e.k) {
+      case 'hit': {
+        const word = HIT_WORDS[e.source];
+        if (word && !(mine(e.target) && !snap.self?.ragdoll)) this.effects.word(word[0], e.pos, word[1], e.source === 'shove' ? 0.7 : 1);
+        this.effects.burst(e.pos, { count: Math.min(24, 5 + e.damage), colors: ['#ffffff', '#ffd53d'], speed: 6, size: 0.08, life: 0.45 });
+        if (e.source === 'boxer' || e.source === 'prop' || e.source === 'bowling' || e.source === 'explosion') this.audio.play('punch', e.pos, e.damage / 22);
+        else if (e.source === 'shove' || e.source === 'slide') this.audio.play('bonk', e.pos, 0.6);
+        if (mine(e.target)) {
+          this.ui.hurt(e.damage);
+          this.effects.shake(0.15 + e.damage / 80);
+          this.audio.play('hurt');
+        } else if (mine(e.attacker)) {
+          this.ui.hitMarker();
+          this.audio.play('hitmarker');
+        }
+        break;
+      }
+      case 'ko': {
+        const self = !e.killer;
+        this.ui.feed(e.killer, e.victim, self ? (SELF_VERBS[e.source] ?? 'ist ausgeschieden') : `${KO_VERBS[e.source] ?? 'hat erwischt:'}`);
+        const pos = this.playerPosition(e.victim);
+        if (pos && !e.ringout) {
+          this.effects.word('K.O.!', pos, '#ff6b6f', 1.5);
+          this.effects.burst(pos, { count: 60, colors: ['#e5484d', '#0090ff', '#30a46c', '#ffc53d', '#8e4ec6', '#ffffff'], speed: 8, size: 0.1, life: 1.4, gravity: 8, drag: 1.4 });
+        }
+        if (mine(e.victim)) {
+          const by = this.ui.player(e.killer)?.name;
+          this.ui.banner(e.ringout ? 'Abflug!' : 'Feierabend!', 1.8);
+          if (by) this.ui.toast(`Erwischt von ${by}`);
+          this.audio.play('koed');
+        } else if (mine(e.killer)) {
+          this.ui.toast(`${e.ringout ? 'RING-OUT!' : 'K.O.!'} ${this.ui.player(e.victim)?.name ?? ''}`);
+          this.audio.play('ko');
+        }
+        break;
+      }
+      case 'use': {
+        const own = mine(e.id);
+        const sounds: Partial<Record<string, string>> = {
+          boxer: 'boxer', extinguisher: 'extinguisher', banana: 'banana', pad: 'pad', plunger: 'plunger', gravity: 'gravity', shove: 'shove', throw: 'throw', grab: 'grab',
+        };
+        const sound = e.gadget === 'taser' ? (e.end ? 'zap' : undefined) : sounds[e.gadget];
+        if (sound) this.audio.play(sound, own ? undefined : e.pos);
+        if (own) {
+          if (e.gadget === 'shove') this.viewModel.shove();
+          else if (e.gadget !== 'grab') this.viewModel.fire(e.gadget === 'banana' || e.gadget === 'pad' ? 0.6 : 1);
+          if (e.gadget === 'boxer' || e.gadget === 'extinguisher') this.effects.shake(0.12);
+        }
+        if (e.gadget === 'taser' && e.end) {
+          // Our own bolt starts at the gadget on screen rather than between the eyes.
+          const from = own ? this.camera.localToWorld(new THREE.Vector3(0.22, -0.2, -0.8)) : e.pos;
+          this.effects.zap(from, e.end);
+        } else if (e.gadget === 'extinguisher') {
+          this.effects.burst(e.pos, { count: 80, colors: ['#ffffff', '#e8f6ff'], speed: 11, size: 0.07, life: 0.75, gravity: -0.6, drag: 3.2, grow: 2.6, dir: e.dir, spread: 0.42, soft: true });
+        } else if (e.gadget === 'shove' && !own) {
+          this.effects.burst({ x: e.pos.x + e.dir.x, y: e.pos.y + e.dir.y, z: e.pos.z + e.dir.z }, { count: 6, colors: ['#ffffff'], speed: 2, size: 0.07, life: 0.25 });
+        }
+        break;
+      }
+      case 'glass': {
+        this.level.setBroken(this.replica.world.broken);
+        const center = this.level.paneCenter(e.id);
+        if (center) {
+          this.effects.burst(center, { count: 55, colors: ['#bfe9ff', '#ffffff', '#8fd4f5'], speed: 7, size: 0.1, life: 1.3, gravity: 18, dir: e.dir, spread: 0.9 });
+          this.audio.play('glass', center);
+        }
+        break;
+      }
+      case 'bonk':
+        this.audio.play('bonk', e.pos, e.power / 12);
+        this.effects.burst({ x: e.pos.x, y: e.pos.y + (e.ceiling ? 0.8 : 0), z: e.pos.z }, { count: 10, colors: ['#ffd53d', '#ffffff'], speed: 4, size: 0.09, life: 0.5 });
+        if (e.ceiling || e.power > 12) this.effects.word(e.ceiling ? 'BONK!' : 'RUMMS!', e.pos, '#ffd53d', Math.min(1.5, e.power / 11));
+        if (mine(e.id)) this.effects.shake(Math.min(0.6, e.power / 30));
+        break;
+      case 'boom': {
+        this.effects.explosion(e.pos, e.radius);
+        this.effects.word('KA-WUMM!', e.pos, '#ff8b3d', 2);
+        this.audio.play('boom', e.pos);
+        const d = this.camera.position.distanceTo(new THREE.Vector3(e.pos.x, e.pos.y, e.pos.z));
+        this.effects.shake(clamp(1 - d / 18, 0, 0.8));
+        break;
+      }
+      case 'splash':
+        this.effects.burst(e.pos, { count: 60, colors: ['#7fd0f5', '#bfe9ff', '#ffffff'], speed: 6, size: 0.06, life: 0.8, soft: true });
+        this.audio.play('splash', e.pos);
+        break;
+      case 'slip':
+        this.effects.word('AUSGERUTSCHT!', e.pos, '#ffd53d', 0.9);
+        this.audio.play('slip', mine(e.id) ? undefined : e.pos);
+        break;
+      case 'bounce':
+        this.audio.play('bounce', e.pos);
+        break;
+      case 'deflect':
+        this.audio.play('deflect', e.pos);
+        this.effects.burst(e.pos, { count: 8, colors: ['#ffffff'], speed: 4, size: 0.05, life: 0.25 });
+        break;
+      case 'coffee':
+        this.audio.play('coffee', e.pos);
+        if (mine(e.id)) this.ui.toast('☕ Nerven gestärkt');
+        break;
+      case 'spawn':
+        this.effects.burst({ x: e.pos.x, y: e.pos.y + 0.9, z: e.pos.z }, { count: 18, colors: ['#ffffff', '#7cf2e0'], speed: 3, size: 0.09, life: 0.5, gravity: -2 });
+        if (mine(e.id)) {
+          // Face into the room.
+          this.input.yaw = Math.atan2(e.pos.x, e.pos.z);
+          this.input.pitch = 0;
+          this.audio.play('spawn');
+        }
+        break;
+      case 'countdown':
+        this.ui.banner(String(e.n), 0.95);
+        this.audio.play('beep');
+        break;
+      case 'round':
+        if (e.type === 'start') {
+          this.ui.banner('LOS!', 0.8);
+          this.audio.play('go');
+        } else if (e.type === 'sudden') {
+          this.ui.banner('FEUERALARM!', 2.5);
+          this.audio.play('alarm');
+        } else {
+          this.audio.play('roundend');
+        }
+        break;
+    }
+  }
+
+  // ---------------------------------------------------------------- simulation
+
+  /** One fixed 60 Hz client tick: sample input, send it and predict. */
+  private tick(): void {
+    const net = this.net();
+    if (!net || !this.inGame || !this.replica.latest) return;
+    const locked = this.input.locked;
+    const cmd = {
+      seq: ++this.seq,
+      buttons: locked ? this.input.take() : 0,
+      yaw: Math.round(this.input.yaw * 10000) / 10000,
+      pitch: Math.round(this.input.pitch * 10000) / 10000,
+      slot: this.input.slot,
+      viewTime: Math.round(this.replica.renderTime * 1000) / 1000,
+    };
+    net.send({ t: 'in', c: cmd });
+    const result = this.replica.predict(cmd, this.myId);
+    if (result) this.movementSounds(result);
+  }
+
+  private movementSounds(result: MoveResult): void {
+    const m = this.replica.predicted;
+    if (result.jumped) this.audio.play('jump');
+    if (result.landed > 5) {
+      this.audio.play('land', undefined, result.landed / 12);
+      this.effects.shake(Math.min(0.25, result.landed / 60));
+    }
+    if (result.slideStarted) this.audio.play('slide');
+    const speed = Math.hypot(m.vx, m.vz);
+    if (m.ground && m.slide <= 0 && !m.crouch && speed > 3) {
+      this.stepTimer += TICK * speed;
+      if (this.stepTimer > 2.6) {
+        this.stepTimer = 0;
+        this.audio.play('step');
+      }
+    }
+  }
+
+  private cycleSpectator(): void {
+    const self = this.replica.latest?.self;
+    if (self?.alive) return;
+    const alive = (this.replica.latest?.players ?? []).filter((p) => p.f & PlayerFlag.Alive && p.id !== this.myId).map((p) => p.id);
+    if (alive.length) this.spectate = alive[(alive.indexOf(this.spectate) + 1) % alive.length]!;
+  }
+
+  // ---------------------------------------------------------------- rendering
+
+  private frame(): void {
+    requestAnimationFrame(() => this.frame());
+    const now = performance.now();
+    const dt = Math.min(0.1, (now - this.last) / 1000);
+    this.last = now;
+    this.time += dt;
+
+    this.accumulator = Math.min(0.2, this.accumulator + dt);
+    while (this.accumulator >= TICK) {
+      this.accumulator -= TICK;
+      this.tick();
+    }
+
+    this.effects.update(dt);
+    const snap = this.replica.latest;
+    let firstPerson = false;
+    if (this.inGame && snap) {
+      this.updateProps();
+      this.updateItems(snap);
+      firstPerson = this.updateCamera(snap, dt);
+      this.updateCharacters(snap, dt, firstPerson);
+      this.level.update(this.time, snap.coffee);
+    } else {
+      this.orbitCamera();
+      this.level.update(this.time, [0, 1, 2, 3]);
+    }
+
+    this.renderer.clear();
+    this.renderer.render(this.scene, this.camera);
+    const self = snap?.self;
+    if (firstPerson && self) {
+      const m = this.replica.predicted;
+      const slot = self.gadgets[this.input.slot] ?? self.gadgets[0]!;
+      this.viewModel.update(
+        {
+          gadget: slot.id,
+          carrying: self.carry > 0,
+          charge: self.charge,
+          speed: Math.hypot(m.vx, m.vz),
+          ground: m.ground,
+          slide: m.slide > 0,
+          firing: slot.id === 'blower' && !!(this.myFlags(snap!) & PlayerFlag.Firing),
+          overheated: slot.locked,
+          ready: slot.cd <= 0.1 && slot.charges > 0,
+        },
+        dt, this.time, this.input.swayX, this.input.swayY,
+      );
+      this.viewModel.render(this.renderer);
+    }
+    this.input.swayX = this.input.swayY = 0;
+
+    if (this.inGame && snap) {
+      const spectated = !self?.alive && !self?.ragdoll ? (this.ui.player(this.spectate)?.name ?? '') : '';
+      this.ui.hud(self ?? null, snap.match, this.replica.balance, this.input.locked, snap.match.mode === 'lms' ? spectated : '', dt);
+      this.ui.scoreboard(this.input.scoreboard || snap.match.phase === 'roundEnd' || snap.match.phase === 'matchEnd', snap.match);
+      if (snap.match.phase === 'matchEnd' && this.input.locked) this.input.unlock();
+    }
+    this.audio.endFrame();
+  }
+
+  private myFlags(snap: Snapshot): number {
+    return snap.players.find((p) => p.id === this.myId)?.f ?? 0;
+  }
+
+  private setFov(extra: number): void {
+    // The preference is the horizontal field of view on a 16:9 screen.
+    const vertical = (2 * Math.atan(Math.tan((this.prefs.fov * Math.PI) / 360) * (9 / 16)) * 180) / Math.PI;
+    const fov = vertical + extra;
+    if (Math.abs(this.camera.fov - fov) > 0.01 || this.camera.userData.aspect !== this.camera.aspect) {
+      this.camera.fov = fov;
+      this.camera.userData.aspect = this.camera.aspect;
+      this.camera.updateProjectionMatrix();
+    }
+  }
+
+  private orbitCamera(): void {
+    const angle = this.time * 0.05;
+    this.setFov(0);
+    this.camera.position.set(Math.sin(angle) * 38, 20, Math.cos(angle) * 38);
+    this.camera.lookAt(0, 1, 0);
+  }
+
+  /** Returns true when the view is first person. */
+  private updateCamera(snap: Snapshot, dt: number): boolean {
+    const self = snap.self;
+    const replica = this.replica;
+    const first = !!self?.alive && !self.ragdoll;
+    const dir = viewDir(this.input.yaw, this.input.pitch);
+
+    if (first) {
+      const alpha = this.accumulator / TICK;
+      const feet = replica.localPosition(alpha, dt);
+      const m = replica.predicted;
+      // Smooth the camera over stair steps.
+      const rise = feet.y - this.lastFeetY;
+      if (m.ground && this.thirdPerson === 0 && Math.abs(rise) > 0.08 && Math.abs(rise) < 0.6) this.stepOffset = clamp(this.stepOffset - rise, -0.6, 0.6);
+      this.lastFeetY = feet.y;
+      this.stepOffset *= Math.exp(-dt * 12);
+      const eye = m.slide > 0 ? 0.78 : m.crouch ? CROUCH_EYE : STAND_EYE;
+      this.eyeHeight += (eye - this.eyeHeight) * Math.min(1, dt * 14);
+      this.camera.position.set(feet.x, feet.y + this.eyeHeight + this.stepOffset, feet.z);
+      this.camera.rotation.set(this.input.pitch, this.input.yaw, m.slide > 0 ? 0.045 : 0, 'YXZ');
+      const speed = Math.hypot(m.vx, m.vz);
+      this.fovKick += (clamp((speed - 6.5) * 1.5, 0, 10) - this.fovKick) * Math.min(1, dt * 8);
+      this.thirdPerson = 0;
+      this.setFov(this.fovKick);
+    } else {
+      // Watch the own body tumble, or follow someone else.
+      let focus = replica.viewPlayer(this.myId);
+      if (!focus) {
+        let view = replica.viewPlayer(this.spectate);
+        if (!view) {
+          for (const id of replica.playerIds()) {
+            this.spectate = id;
+            view = replica.viewPlayer(id);
+            break;
+          }
+        }
+        focus = view;
+      }
+      this.thirdPerson = Math.min(1, this.thirdPerson + dt * 4);
+      this.fovKick = 0;
+      this.setFov(0);
+      if (focus) {
+        const ragdoll = focus.snap.f & PlayerFlag.Ragdoll;
+        const target = new THREE.Vector3(focus.x, focus.y + (ragdoll ? 0.4 : 1.5), focus.z);
+        const back = { x: -dir.x, y: -dir.y + 0.25, z: -dir.z };
+        const length = Math.hypot(back.x, back.y, back.z);
+        const unit = { x: back.x / length, y: back.y / length, z: back.z / length };
+        const wall = replica.world.raycast(target, unit, 3.8, true);
+        const distance = Math.max(0.2, wall ? wall.t - 0.25 : 3.8);
+        const wanted = target.clone().add(new THREE.Vector3(unit.x, unit.y, unit.z).multiplyScalar(distance));
+        if (distance < 1.6) {
+          // Cornered: look down from above instead of ending up inside the body.
+          const up = replica.world.raycast(wanted, { x: 0, y: 1, z: 0 }, 1.6 - distance, true);
+          wanted.y += up ? Math.max(0, up.t - 0.2) : 1.6 - distance;
+        }
+        this.camera.position.lerp(wanted, Math.min(1, dt * 12));
+        this.camera.lookAt(target);
+      } else if (self) {
+        // Fell out of the building: keep looking down after the departed.
+        this.camera.rotation.set(Math.max(-1.2, this.camera.rotation.x - dt), this.camera.rotation.y, 0, 'YXZ');
+      } else {
+        this.orbitCamera();
+      }
+    }
+
+    if (this.effects.trauma > 0) {
+      const t = this.effects.trauma ** 2;
+      this.camera.rotateZ((Math.random() - 0.5) * 0.09 * t);
+      this.camera.rotateX((Math.random() - 0.5) * 0.06 * t);
+      this.camera.rotateY((Math.random() - 0.5) * 0.06 * t);
+    }
+    this.camera.updateMatrixWorld();
+    this.audio.setListener(this.camera.position, this.input.yaw);
+    return first;
+  }
+
+  private updateProps(): void {
+    const self = this.replica.latest?.self;
+    for (const [id, model] of this.props) {
+      const view = this.replica.viewProp(id);
+      if (!view) continue;
+      model.visible = view.p[1] > -100;
+      model.position.set(...view.p);
+      model.quaternion.set(...view.q);
+      if (self?.alive && !self.ragdoll && self.carry === id) {
+        // The own carried object follows the camera without network delay.
+        const m = this.replica.predicted;
+        const eye = { x: m.x, y: m.y + (m.crouch ? CROUCH_EYE : STAND_EYE), z: m.z };
+        const dir = viewDir(this.input.yaw, this.input.pitch);
+        const wall = this.replica.world.raycast(eye, dir, 1.6);
+        const distance = wall ? Math.max(0.3, wall.t - 0.35) : 1.25;
+        model.position.set(eye.x + dir.x * distance, eye.y + dir.y * distance - 0.28 - self.charge * 0.05, eye.z + dir.z * distance);
+        model.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.input.yaw);
+      }
+    }
+  }
+
+  private removeItem(id: number): void {
+    const entry = this.items.get(id);
+    if (!entry) return;
+    disposeTree(entry.model);
+    if (entry.line) {
+      entry.line.geometry.dispose();
+      (entry.line.material as THREE.Material).dispose();
+      entry.line.removeFromParent();
+    }
+    this.items.delete(id);
+  }
+
+  private updateItems(snap: Snapshot): void {
+    const offset = clamp(this.replica.renderTime - snap.time, -0.1, 0.05);
+    const seen = new Set<number>();
+    for (const item of snap.items) {
+      seen.add(item.id);
+      let entry = this.items.get(item.id);
+      if (!entry) {
+        entry = { model: itemModel(item.k), kind: item.k };
+        this.scene.add(entry.model);
+        this.items.set(item.id, entry);
+      }
+      this.placeItem(item, entry, offset);
+    }
+    for (const id of [...this.items.keys()]) if (!seen.has(id)) this.removeItem(id);
+  }
+
+  private placeItem(item: ItemSnap, entry: { model: THREE.Group; line?: THREE.Line }, offset: number): void {
+    const model = entry.model;
+    model.position.set(item.p[0] + item.v[0] * offset, item.p[1] + item.v[1] * offset, item.p[2] + item.v[2] * offset);
+    const speed = Math.hypot(...item.v);
+    if (item.k === 'fist' && speed > 0.1) {
+      model.lookAt(model.position.x - item.v[0], model.position.y - item.v[1], model.position.z - item.v[2]);
+    } else if (item.k === 'banana') {
+      if (speed > 0.5) model.rotation.y += 0.25;
+    } else if (item.k === 'pad') {
+      model.getObjectByName('top')!.position.y = 0.06 + Math.abs(Math.sin(this.time * 3)) * 0.025;
+    } else if (item.k === 'puddle') {
+      const s = 1 + Math.sin(this.time * 2 + item.id) * 0.03;
+      model.scale.set(s, 1, s);
+    } else if (item.k === 'plunger') {
+      const owner = item.owner === this.myId && this.replica.latest?.self?.alive && !this.replica.latest.self.ragdoll
+        ? this.camera.localToWorld(new THREE.Vector3(0.22, -0.2, -0.7))
+        : this.characters.get(item.owner)?.model.chest.clone();
+      if (speed > 0.1) model.lookAt(model.position.x - item.v[0], model.position.y - item.v[1], model.position.z - item.v[2]);
+      else if (owner) model.lookAt(owner);
+      if (!entry.line) {
+        entry.line = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: '#22252c' }));
+        entry.line.frustumCulled = false;
+        this.scene.add(entry.line);
+      }
+      entry.line.visible = !!owner;
+      if (owner) entry.line.geometry.setFromPoints([owner, model.position]);
+    }
+  }
+
+  private updateCharacters(snap: Snapshot, dt: number, firstPerson: boolean): void {
+    const seen = new Set<number>();
+    for (const s of snap.players) {
+      const view = this.replica.viewPlayer(s.id);
+      const info = this.ui.player(s.id);
+      if (!view || !info) continue;
+      seen.add(s.id);
+      let entry = this.characters.get(s.id);
+      if (entry && (entry.color !== info.color || entry.name !== info.name)) {
+        entry.model.dispose();
+        entry = undefined;
+      }
+      if (!entry) {
+        entry = { model: new Character(info.color, info.name), color: info.color, name: info.name };
+        this.scene.add(entry.model.root);
+        this.characters.set(s.id, entry);
+      }
+      const own = s.id === this.myId;
+      const f = view.snap.f;
+      const pose: CharacterPose = {
+        x: view.x, y: view.y, z: view.z, vx: view.vx, vy: view.vy, vz: view.vz,
+        yaw: own ? this.input.yaw : view.yaw,
+        pitch: own ? this.input.pitch : view.pitch,
+        crouch: !!(f & PlayerFlag.Crouch), slide: !!(f & PlayerFlag.Slide), ground: !!(f & PlayerFlag.Ground),
+        ragdoll: !!(f & PlayerFlag.Ragdoll), quaternion: view.q, gadget: view.snap.g as GadgetId,
+        carrying: view.snap.carry > 0, firing: !!(f & PlayerFlag.Firing),
+        immune: !!(f & PlayerFlag.Immune), protected: !!(f & PlayerFlag.Protected),
+      };
+      entry.model.update(pose, dt, this.time, this.replica.world);
+      // Right in front of the camera a name tag would fill the screen.
+      const eye = this.camera.position;
+      entry.model.setNameVisible(!own && Math.hypot(view.x - eye.x, view.y + 1 - eye.y, view.z - eye.z) > 2.6);
+      entry.model.root.visible = !(own && firstPerson);
+      this.playerFeedback(s.id, view.snap.f, view.snap.g, pose, own && firstPerson);
+    }
+    for (const [id, entry] of this.characters) {
+      if (!seen.has(id)) {
+        entry.model.dispose();
+        this.characters.delete(id);
+      }
+    }
+  }
+
+  /** Continuous effects derived from player state: blower wind and taser wind-up. */
+  private playerFeedback(id: number, flags: number, gadget: GadgetId, pose: CharacterPose, ownView: boolean): void {
+    const before = this.lastFlags.get(id) ?? 0;
+    this.lastFlags.set(id, flags);
+    if (!(flags & PlayerFlag.Firing)) return;
+    const position = ownView ? undefined : { x: pose.x, y: pose.y + 1.2, z: pose.z };
+    if (gadget === 'taser' && !(before & PlayerFlag.Firing)) this.audio.play('charge', position);
+    if (gadget !== 'blower') return;
+    this.audio.blower(id, position);
+    const dir = viewDir(pose.yaw, pose.pitch);
+    const muzzle = ownView
+      ? this.camera.localToWorld(new THREE.Vector3(0.2, -0.22, -0.9))
+      : new THREE.Vector3(pose.x + dir.x * 0.8, pose.y + 1.2 + dir.y * 0.8, pose.z + dir.z * 0.8);
+    if (Math.random() < 0.7) {
+      this.effects.burst(muzzle, { count: 1, colors: ['#ffffff', '#dff6e8'], speed: 17, size: 0.025, life: 0.4, gravity: 0, drag: 1.6, grow: 2, dir, spread: 0.28, soft: true });
+    }
+  }
+}

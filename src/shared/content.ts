@@ -1,0 +1,60 @@
+/* Static descriptions of gadgets and props. Numbers live in config/balance.json. */
+
+export const GADGET_IDS = ['boxer', 'taser', 'blower', 'extinguisher', 'banana', 'pad', 'plunger', 'gravity'] as const;
+export type GadgetId = (typeof GADGET_IDS)[number];
+
+export interface GadgetInfo {
+  name: string;
+  tagline: string;
+  counter: string;
+  color: string;
+}
+
+export const GADGETS: Record<GadgetId, GadgetInfo> = {
+  boxer: { name: 'Faustwerfer', tagline: 'Schleudert Kollegen durch den Raum.', counter: 'Sichtbares Projektil: ausweichen oder wegpusten.', color: '#e5484d' },
+  taser: { name: 'Taser', tagline: 'Zapp! Ab an die Decke.', counter: 'Kurze Reichweite, hörbares Aufladen, lange Abklingzeit.', color: '#f5d90a' },
+  blower: { name: 'Laubbläser', tagline: 'Pustet alles weg. Auch Projektile.', counter: 'Kein Schaden und überhitzt schnell.', color: '#30a46c' },
+  extinguisher: { name: 'Feuerlöscher', tagline: 'Stösst weg. Der Rückstoss trägt dich.', counter: 'Nur 3 Ladungen, kurze Reichweite.', color: '#f76b15' },
+  banana: { name: 'Bananenschale', tagline: 'Der Klassiker. Immer lustig.', counter: 'Drüberspringen oder geduckt darüberschleichen.', color: '#ffc53d' },
+  pad: { name: 'Sprungkissen', tagline: 'Abkürzung, Falle und Katapult.', counter: 'Gut sichtbar, nur eines gleichzeitig.', color: '#8e4ec6' },
+  plunger: { name: 'Pümpel-Harpune', tagline: 'Zieht dich hin oder andere her.', counter: 'Muss genau treffen.', color: '#0090ff' },
+  gravity: { name: 'Gravi-Sauger', tagline: 'Möbel greifen und abfeuern.', counter: 'Ohne Gegenstand wirkungslos.', color: '#12a594' },
+};
+
+export const PROP_TYPES = ['chair', 'monitor', 'printer', 'box', 'plant', 'cooler', 'coffeemaker', 'bin', 'ball', 'gascan'] as const;
+export type PropType = (typeof PROP_TYPES)[number];
+
+export type PropShape =
+  | { kind: 'box'; hx: number; hy: number; hz: number }
+  | { kind: 'cylinder'; hh: number; r: number }
+  | { kind: 'ball'; r: number };
+
+export const PROP_SHAPES: Record<PropType, PropShape> = {
+  chair: { kind: 'box', hx: 0.3, hy: 0.5, hz: 0.3 },
+  monitor: { kind: 'box', hx: 0.38, hy: 0.27, hz: 0.1 },
+  printer: { kind: 'box', hx: 0.45, hy: 0.3, hz: 0.35 },
+  box: { kind: 'box', hx: 0.28, hy: 0.25, hz: 0.28 },
+  plant: { kind: 'cylinder', hh: 0.45, r: 0.3 },
+  cooler: { kind: 'cylinder', hh: 0.65, r: 0.28 },
+  coffeemaker: { kind: 'box', hx: 0.22, hy: 0.28, hz: 0.2 },
+  bin: { kind: 'cylinder', hh: 0.28, r: 0.2 },
+  ball: { kind: 'ball', r: 0.4 },
+  gascan: { kind: 'cylinder', hh: 0.45, r: 0.2 },
+};
+
+export const propRadius = (type: PropType): number => {
+  const s = PROP_SHAPES[type];
+  if (s.kind === 'ball') return s.r;
+  if (s.kind === 'cylinder') return Math.max(s.r, s.hh * 0.75);
+  return (s.hx + s.hy + s.hz) / 3 + 0.05;
+};
+
+export const PROP_HALF_HEIGHT = (type: PropType): number => {
+  const s = PROP_SHAPES[type];
+  return s.kind === 'ball' ? s.r : s.kind === 'cylinder' ? s.hh : s.hy;
+};
+
+export const PLAYER_COLORS = [
+  '#e5484d', '#0090ff', '#30a46c', '#ffc53d', '#8e4ec6', '#f76b15',
+  '#00a2c7', '#e93d82', '#99d52a', '#d6409f', '#ad7f58', '#8b8d98',
+];

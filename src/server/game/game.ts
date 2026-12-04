@@ -1,0 +1,645 @@
+import type { Balance } from '../../shared/balance.ts';
+import { GADGET_IDS } from '../../shared/content.ts';
+import type { PropType } from '../../shared/content.ts';
+import { createCollisionWorld, getMap } from '../../shared/maps/index.ts';
+import type { GameMap, LaunchPad } from '../../shared/maps/types.ts';
+import { add, clamp, makeRandom, round, scale, v3, viewDir } from '../../shared/math.ts';
+import { Button, createMoveState, heightOf, stepMovement } from '../../shared/movement.ts';
+import type { SoftObstacle } from '../../shared/movement.ts';
+import { PlayerFlag, SNAPSHOT_EVERY, TICK } from '../../shared/protocol.ts';
+import type {
+  GameEvent, InputCmd, ItemSnap, Loadout, MatchSettings, MatchSnap, Phase, PlayerSnap, PropSnap, SelfState,
+} from '../../shared/protocol.ts';
+import type { CollisionWorld } from '../../shared/world.ts';
+import { think } from './bots.ts';
+import type { BotBrain } from './bots.ts';
+import { applyHit, knockOut, removeRagdoll, updateRagdoll, wriggle } from './combat.ts';
+import { GADGET_BEHAVIOURS } from './gadgets/index.ts';
+import { dropCarried, updateCarried, updateHands } from './hands.ts';
+import { updateItems, updateReel } from './items.ts';
+import { MODES } from './modes/index.ts';
+import type { GameMode } from './modes/index.ts';
+import { Physics } from './physics.ts';
+import { breakGlass, breakGlassAhead, pushPropsWithPlayers, resetProp, updateProps } from './props.ts';
+import { playerCenter, playerEye, playerVelocity, targetable } from './queries.ts';
+import type { GadgetRuntime, Item, Player, Prop } from './types.ts';
+
+const HISTORY_SECONDS = 0.6;
+const MAX_LAG_COMPENSATION = 0.3;
+const INPUT_BUFFER = 30;
+
+export const DEFAULT_LOADOUT: Loadout = ['boxer', 'taser'];
+
+export function sanitizeLoadout(value: unknown): Loadout {
+  const ids = Array.isArray(value) ? value.filter((v) => (GADGET_IDS as readonly string[]).includes(v as string)) : [];
+  const first = (ids[0] ?? DEFAULT_LOADOUT[0]) as Loadout[0];
+  let second = (ids[1] ?? DEFAULT_LOADOUT[1]) as Loadout[1];
+  if (second === first) second = GADGET_IDS.find((g) => g !== first)!;
+  return [first, second];
+}
+
+/**
+ * The authoritative simulation of one match. It knows nothing about sockets, so it
+ * can be driven by the server, by tests or by bots alike.
+ */
+export class Game {
+  readonly balance: Balance;
+  readonly settings: MatchSettings;
+  readonly map: GameMap;
+  readonly world: CollisionWorld;
+  readonly physics: Physics;
+  readonly mode: GameMode;
+  readonly random: () => number;
+
+  time = 0;
+  tickCount = 0;
+  phase: Phase = 'lobby';
+  phaseTimer = 0;
+  timeLeft = 0;
+  round = 0;
+  suddenDeath = false;
+  knockbackBonus = 0;
+  winners: number[] = [];
+  /** Set when the world was reset and clients need the full state again. */
+  worldDirty = true;
+
+  readonly players = new Map<number, Player>();
+  readonly props = new Map<number, Prop>();
+  readonly items = new Map<number, Item>();
+  readonly changedProps = new Set<number>();
+  coffee: number[] = [];
+  private events: GameEvent[] = [];
+  private idCounter = 1000;
+
+  constructor(balance: Balance, settings: MatchSettings, seed = Date.now()) {
+    this.balance = balance;
+    this.settings = settings;
+    this.map = getMap(settings.mapId);
+    this.world = createCollisionWorld(this.map);
+    this.physics = new Physics(this.map, balance.movement.gravity);
+    this.mode = MODES[settings.mode];
+    this.random = makeRandom(seed);
+    this.map.props.forEach((spawn, index) => {
+      const type = spawn.type as PropType;
+      const params = balance.props[type];
+      const { body, collider } = this.physics.createProp(type, params, spawn, spawn.yaw);
+      const prop: Prop = {
+        id: index + 1, type, spawn, body, collider, mass: params.mass, held: 0, owner: 0, ownerTime: -100,
+        hitTimes: new Map(), prevVel: v3(), gone: 0, spent: false, fuse: 0,
+      };
+      this.props.set(prop.id, prop);
+    });
+    this.coffee = this.map.coffee.map(() => 0);
+  }
+
+  dispose(): void {
+    this.physics.free();
+  }
+
+  nextId(): number {
+    return ++this.idCounter;
+  }
+
+  emit(event: GameEvent): void {
+    this.events.push(event);
+  }
+
+  // ---------------------------------------------------------------- players
+
+  addPlayer(id: number, name: string, loadout: Loadout, bot: BotBrain | null = null): Player {
+    const player: Player = {
+      id, name, bot, active: true, loadout, pendingLoadout: loadout,
+      move: createMoveState(0, 1, 0), yaw: 0, pitch: 0, slot: 0, nerves: this.balance.combat.maxNerves,
+      alive: false, ragdoll: null, immunity: 0, protection: 0, lastHit: null, lastDamage: -100,
+      gadgets: this.createGadgets(loadout), carry: 0, carryMode: 'hands', carryTime: 0, charge: 0, charging: false,
+      shoveCd: 0, respawnTimer: 0, bodyTimer: 0, reel: null, inputs: [], inputCredit: 0, starve: 0,
+      prevButtons: 0, firing: false, ack: 0, history: [], contact: new Map(),
+      stats: { score: 0, roundScore: 0, kos: 0, deaths: 0, wins: 0 },
+    };
+    this.players.set(id, player);
+    // Late joiners play immediately where the mode allows it.
+    if (this.phase === 'countdown' || (this.phase === 'playing' && this.mode.respawns)) this.spawn(player);
+    return player;
+  }
+
+  removePlayer(id: number): void {
+    const p = this.players.get(id);
+    if (!p) return;
+    dropCarried(this, p);
+    removeRagdoll(this, p);
+    this.players.delete(id);
+  }
+
+  /** Disconnected players leave the field but keep their score. */
+  setActive(id: number, active: boolean): void {
+    const p = this.players.get(id);
+    if (!p || p.active === active) return;
+    p.inputs.length = 0;
+    p.ack = 0;
+    if (!active) {
+      dropCarried(this, p);
+      removeRagdoll(this, p);
+      p.reel = null;
+      p.active = false;
+      p.alive = false;
+      p.bodyTimer = 0;
+    } else {
+      p.active = true;
+      p.respawnTimer = 1;
+      if (this.phase === 'countdown') this.spawn(p);
+    }
+  }
+
+  setLoadout(id: number, loadout: Loadout): void {
+    const p = this.players.get(id);
+    if (!p) return;
+    p.pendingLoadout = loadout;
+    // Free to change before the round is live; otherwise on the next respawn.
+    if (this.phase === 'countdown' && p.alive) this.equip(p);
+  }
+
+  queueInput(id: number, cmd: InputCmd): void {
+    const p = this.players.get(id);
+    if (!p || !p.active) return;
+    p.inputs.push(cmd);
+    if (p.inputs.length > INPUT_BUFFER) p.inputs.splice(0, p.inputs.length - INPUT_BUFFER);
+  }
+
+  private createGadgets(loadout: Loadout): GadgetRuntime[] {
+    return loadout.map((id) => ({
+      id, cd: 0, charges: GADGET_BEHAVIOURS[id].maxCharges?.(this) ?? 1, recharge: 0, heat: 0, locked: 0, windup: 0, lastFired: -10,
+    }));
+  }
+
+  private equip(p: Player): void {
+    p.loadout = p.pendingLoadout;
+    p.gadgets = this.createGadgets(p.loadout);
+  }
+
+  private bestSpawn(except: Player): { x: number; y: number; z: number; yaw: number } {
+    const others = [...this.players.values()].filter((o) => o !== except && targetable(o));
+    const scored = this.map.spawns
+      .map((s) => ({
+        s,
+        d: others.reduce((min, o) => Math.min(min, Math.hypot(o.move.x - s.x, (o.move.y - s.y) * 2, o.move.z - s.z)), 60),
+      }))
+      .sort((a, b) => b.d - a.d);
+    // Any of the safest few, so spawns stay unpredictable.
+    return scored[Math.floor(this.random() * Math.min(4, scored.length))]!.s;
+  }
+
+  placeAtSpawn(p: Player): void {
+    const s = this.bestSpawn(p);
+    const prev = p.prevButtons;
+    p.move = createMoveState(s.x, s.y, s.z);
+    p.move.prev = prev;
+    p.yaw = s.yaw;
+    p.pitch = 0;
+    p.history.length = 0;
+  }
+
+  spawn(p: Player): void {
+    dropCarried(this, p);
+    removeRagdoll(this, p);
+    this.equip(p);
+    this.placeAtSpawn(p);
+    p.alive = true;
+    p.nerves = this.balance.combat.maxNerves;
+    p.immunity = 0;
+    p.protection = this.balance.combat.spawnProtection;
+    p.lastHit = null;
+    p.reel = null;
+    p.carry = 0;
+    p.charging = false;
+    p.shoveCd = 0;
+    p.bodyTimer = 0;
+    p.respawnTimer = 0;
+    p.slot = clamp(p.slot, 0, 1);
+    this.emit({ k: 'spawn', id: p.id, pos: v3(p.move.x, p.move.y, p.move.z) });
+  }
+
+  // ---------------------------------------------------------------- match flow
+
+  start(): void {
+    this.round = 0;
+    for (const p of this.players.values()) p.stats = { score: 0, roundScore: 0, kos: 0, deaths: 0, wins: 0 };
+    this.startRound();
+  }
+
+  private startRound(): void {
+    this.round++;
+    this.phase = 'countdown';
+    this.phaseTimer = this.balance.match.countdown;
+    this.timeLeft = this.settings.roundTime;
+    this.suddenDeath = false;
+    this.knockbackBonus = 0;
+    this.winners = [];
+    this.items.clear();
+    this.coffee.fill(0);
+    for (const p of this.players.values()) {
+      dropCarried(this, p);
+      removeRagdoll(this, p);
+      p.alive = false;
+    }
+    for (const id of this.world.broken) this.physics.setGlass(id, true);
+    this.world.broken.clear();
+    for (const prop of this.props.values()) resetProp(this, prop);
+    for (const p of this.players.values()) {
+      p.stats.roundScore = 0;
+      if (p.active) this.spawn(p);
+    }
+    this.worldDirty = true;
+    this.emit({ k: 'countdown', n: Math.ceil(this.phaseTimer) });
+  }
+
+  private endRound(winners: Player[]): void {
+    this.phase = 'roundEnd';
+    this.phaseTimer = this.balance.match.roundEndTime;
+    this.winners = winners.map((p) => p.id);
+    this.knockbackBonus = 0;
+    this.emit({ k: 'round', type: 'end' });
+  }
+
+  private updatePhase(dt: number): void {
+    if (this.phase === 'countdown') {
+      const before = Math.ceil(this.phaseTimer);
+      this.phaseTimer -= dt;
+      if (this.phaseTimer <= 0) {
+        this.phase = 'playing';
+        this.emit({ k: 'round', type: 'start' });
+      } else if (Math.ceil(this.phaseTimer) !== before) {
+        this.emit({ k: 'countdown', n: Math.ceil(this.phaseTimer) });
+      }
+      return;
+    }
+    if (this.phase === 'playing') {
+      this.timeLeft -= dt;
+      if (this.timeLeft <= 0 && this.mode.suddenDeathOnTimeout) {
+        if (!this.suddenDeath) {
+          this.suddenDeath = true;
+          this.emit({ k: 'round', type: 'sudden' });
+        }
+        // Fire alarm: knockback keeps growing and nerves drain until someone is left.
+        this.knockbackBonus = Math.min(2, -this.timeLeft * this.balance.match.suddenDeathKnockbackPerSecond);
+        for (const p of this.players.values()) {
+          if (!targetable(p)) continue;
+          p.nerves -= this.balance.match.suddenDeathDrainPerSecond * dt;
+          p.lastDamage = this.time;
+          if (p.nerves <= 0) knockOut(this, p, 0, 'drain', false);
+        }
+      }
+      return;
+    }
+    if (this.phase === 'roundEnd') {
+      this.phaseTimer -= dt;
+      if (this.phaseTimer > 0) return;
+      if (this.mode.isMatchOver(this)) {
+        this.phase = 'matchEnd';
+        this.phaseTimer = this.balance.match.matchEndTime;
+        this.winners = this.mode.matchWinners(this).map((p) => p.id);
+      } else {
+        this.startRound();
+      }
+      return;
+    }
+    if (this.phase === 'matchEnd') {
+      this.phaseTimer -= dt;
+      if (this.phaseTimer <= 0) this.phase = 'lobby';
+    }
+  }
+
+  // ---------------------------------------------------------------- simulation
+
+  activePads(): LaunchPad[] {
+    const cfg = this.balance.gadgets.pad;
+    const pads: LaunchPad[] = [...this.map.pads];
+    for (const item of this.items.values()) {
+      if (item.kind === 'pad' && item.stuck) pads.push({ x: item.pos.x, y: item.pos.y, z: item.pos.z, radius: cfg.radius, speed: cfg.launchSpeed });
+    }
+    return pads;
+  }
+
+  private obstaclesFor(self: Player): SoftObstacle[] {
+    const list: SoftObstacle[] = [];
+    for (const o of this.players.values()) {
+      if (o === self || !targetable(o) || o.ragdoll) continue;
+      list.push({ x: o.move.x, y: o.move.y, z: o.move.z, radius: 0.35, height: heightOf(o.move) });
+    }
+    for (const prop of this.props.values()) {
+      if (prop.mass < 10 || prop.held || prop.gone > 0) continue;
+      const c = prop.body.translation();
+      list.push({ x: c.x, y: c.y - 0.45, z: c.z, radius: 0.28, height: 0.9 });
+    }
+    return list;
+  }
+
+  private processInput(p: Player, cmd: InputCmd): void {
+    const buttons = cmd.buttons | 0;
+    const pressed = buttons & ~p.prevButtons;
+    p.prevButtons = buttons;
+    p.ack = cmd.seq;
+    p.yaw = Number.isFinite(cmd.yaw) ? cmd.yaw : p.yaw;
+    p.pitch = Number.isFinite(cmd.pitch) ? clamp(cmd.pitch, -1.55, 1.55) : p.pitch;
+    const slot = cmd.slot === 1 ? 1 : 0;
+    if (slot !== p.slot) {
+      p.gadgets[p.slot]!.windup = 0;
+      if (p.carry && p.carryMode === 'gravity') dropCarried(this, p);
+      p.slot = slot;
+    }
+    if (!p.alive) return;
+    if (p.ragdoll) {
+      wriggle(this, p, pressed);
+      p.move.prev = buttons;
+      return;
+    }
+    const frozen = this.phase === 'countdown';
+    const viewTime = Number.isFinite(cmd.viewTime) ? clamp(cmd.viewTime, this.time - MAX_LAG_COMPENSATION, this.time) : this.time;
+
+    if (!frozen) {
+      // Spawn protection ends with the first attack, whatever the weapon.
+      if (pressed & (Button.Fire | Button.Shove)) p.protection = 0;
+      const busy = updateHands(this, p, buttons, pressed, TICK);
+      if (!busy) {
+        const state = p.gadgets[p.slot]!;
+        GADGET_BEHAVIOURS[state.id].use({
+          game: this, player: p, state, held: (buttons & Button.Fire) !== 0, pressed: (pressed & Button.Fire) !== 0,
+          dt: TICK, eye: playerEye(p), dir: viewDir(p.yaw, p.pitch), viewTime,
+        });
+      }
+      if (!p.alive || p.ragdoll) return;
+      updateReel(this, p, pressed, TICK);
+    }
+
+    const carried = p.carry ? this.props.get(p.carry) : undefined;
+    const speedMul = carried && p.carryMode === 'hands'
+      ? Math.max(0.55, 1 - carried.mass * this.balance.movement.carrySpeedPenaltyPerKg)
+      : 1;
+    const result = stepMovement(
+      p.move, frozen ? 0 : buttons, p.yaw, TICK,
+      { world: this.world, pads: this.activePads(), obstacles: this.obstaclesFor(p), speedMul },
+      this.balance.movement,
+    );
+    for (const id of result.glass) breakGlass(this, id, v3(p.move.vx, p.move.vy, p.move.vz));
+    if (result.bounced) this.emit({ k: 'bounce', pos: v3(round(p.move.x, 2), round(p.move.y, 2), round(p.move.z, 2)) });
+  }
+
+  private processPlayers(): void {
+    for (const p of this.players.values()) {
+      if (!p.active) continue;
+      p.firing = false;
+      if (p.bot) {
+        const cmd = think(this, p, p.bot, TICK);
+        this.processInput(p, cmd);
+        continue;
+      }
+      // One input per tick, with a small catch-up budget that cannot be abused for speed.
+      p.inputCredit = Math.min(12, p.inputCredit + 1);
+      const wanted = p.inputs.length > 3 ? 2 : 1;
+      let count = Math.min(wanted, p.inputs.length, Math.floor(p.inputCredit));
+      if (p.inputs.length === 0) {
+        // A stalled connection must not leave someone frozen in mid-air.
+        if (++p.starve > 20) {
+          this.processInput(p, { seq: p.ack, buttons: 0, yaw: p.yaw, pitch: p.pitch, slot: p.slot, viewTime: this.time });
+        }
+        continue;
+      }
+      p.starve = 0;
+      while (count-- > 0) {
+        p.inputCredit--;
+        this.processInput(p, p.inputs.shift()!);
+      }
+    }
+  }
+
+  private updateTimers(p: Player, dt: number): void {
+    const c = this.balance.combat;
+    p.immunity = Math.max(0, p.immunity - dt);
+    p.protection = Math.max(0, p.protection - dt);
+    p.shoveCd = Math.max(0, p.shoveCd - dt);
+    for (const g of p.gadgets) {
+      g.cd = Math.max(0, g.cd - dt);
+      g.locked = Math.max(0, g.locked - dt);
+      if (this.time - g.lastFired > 0.1) g.heat = Math.max(0, g.heat - this.balance.gadgets.blower.coolPerSecond * dt);
+      const behaviour = GADGET_BEHAVIOURS[g.id];
+      const max = behaviour.maxCharges?.(this) ?? 1;
+      if (g.charges < max) {
+        g.recharge += dt;
+        if (g.recharge >= (behaviour.rechargeTime?.(this) ?? 1)) {
+          g.charges++;
+          g.recharge = 0;
+        }
+      } else {
+        g.recharge = 0;
+      }
+    }
+    if (p.alive && p.nerves < c.maxNerves && !this.suddenDeath && this.time - p.lastDamage > c.nerveRegenDelay) {
+      p.nerves = Math.min(c.maxNerves, p.nerves + c.nerveRegen * dt);
+    }
+    if (!p.alive && p.active) {
+      if (p.bodyTimer > 0) {
+        p.bodyTimer -= dt;
+        if (p.bodyTimer <= 0) removeRagdoll(this, p);
+      }
+      if (this.mode.respawns && this.phase === 'playing') {
+        p.respawnTimer -= dt;
+        if (p.respawnTimer <= 0) this.spawn(p);
+      }
+    }
+  }
+
+  /** Sliding into people trips them; flying people bowl others over. */
+  private updateBodyContact(): void {
+    const c = this.balance.combat;
+    for (const mover of this.players.values()) {
+      if (!targetable(mover)) continue;
+      const sliding = !mover.ragdoll && mover.move.slide > 0;
+      if (!mover.ragdoll && !sliding) continue;
+      const vel = playerVelocity(mover);
+      const speed = Math.hypot(vel.x, vel.y, vel.z);
+      if (speed < (sliding ? this.balance.movement.slideMinSpeed + 1 : c.bowlingMinSpeed)) continue;
+      const a = playerCenter(mover);
+      for (const other of this.players.values()) {
+        if (other === mover || !targetable(other) || other.ragdoll) continue;
+        if (this.time - (mover.contact.get(other.id) ?? -10) < 1.2) continue;
+        const b = playerCenter(other);
+        if (Math.hypot(a.x - b.x, a.z - b.z) > 0.85 || Math.abs(a.y - b.y) > 1.2) continue;
+        if (vel.x * (b.x - a.x) + vel.z * (b.z - a.z) <= 0) continue;
+        mover.contact.set(other.id, this.time);
+        other.contact.set(mover.id, this.time);
+        const credit = sliding ? mover.id : (mover.lastHit?.id ?? mover.id);
+        applyHit(this, other, {
+          attacker: credit, source: sliding ? 'slide' : 'bowling',
+          damage: sliding ? 6 : 11, ragdoll: sliding ? 0.9 : 1.2,
+          impulse: add(scale(v3(vel.x, 0, vel.z), 0.5), v3(0, 4, 0)),
+        });
+        if (sliding) {
+          mover.move.slide = 0;
+          mover.move.vx *= 0.4;
+          mover.move.vz *= 0.4;
+        } else if (mover.ragdoll) {
+          const next = scale(vel, 0.65);
+          mover.ragdoll.body.setLinvel(next, true);
+          mover.ragdoll.prevVel = next;
+        }
+      }
+    }
+  }
+
+  private updateCoffee(dt: number): void {
+    const c = this.balance.combat;
+    this.map.coffee.forEach((spot, i) => {
+      if (this.coffee[i]! > 0) {
+        this.coffee[i] = Math.max(0, this.coffee[i]! - dt);
+        return;
+      }
+      for (const p of this.players.values()) {
+        if (!targetable(p) || p.ragdoll || p.nerves >= c.maxNerves - 1) continue;
+        if (Math.hypot(p.move.x - spot.x, p.move.z - spot.z) > 0.9 || Math.abs(p.move.y - spot.y) > 1.1) continue;
+        p.nerves = Math.min(c.maxNerves, p.nerves + c.coffeeHeal);
+        this.coffee[i] = c.coffeeRespawn;
+        this.emit({ k: 'coffee', id: p.id, pos: v3(spot.x, spot.y, spot.z) });
+        break;
+      }
+    });
+  }
+
+  tick(): void {
+    const dt = TICK;
+    this.time += dt;
+    this.tickCount++;
+    if (this.phase === 'lobby') return;
+    this.updatePhase(dt);
+    if ((this.phase as Phase) === 'lobby') return;
+
+    for (const p of this.players.values()) this.updateTimers(p, dt);
+    this.processPlayers();
+    for (const p of this.players.values()) updateCarried(this, p, dt);
+    pushPropsWithPlayers(this);
+
+    const glassSpeed = this.balance.movement.glassBreakSpeed * 0.65;
+    for (const p of this.players.values()) {
+      if (p.ragdoll) breakGlassAhead(this, p.ragdoll.body.translation(), p.ragdoll.body.linvel(), 0.4, dt, glassSpeed);
+    }
+    for (const prop of this.props.values()) {
+      if (prop.gone > 0 || prop.held || prop.mass < 2.5 || prop.body.isSleeping()) continue;
+      breakGlassAhead(this, prop.body.translation(), prop.body.linvel(), 0.3, dt, glassSpeed);
+    }
+
+    this.physics.step();
+
+    for (const p of this.players.values()) {
+      if (p.ragdoll) updateRagdoll(this, p, dt);
+      else if (targetable(p) && p.move.y < this.map.killY) knockOut(this, p, 0, 'fall', true);
+    }
+    updateProps(this, dt);
+    updateItems(this, dt);
+    this.updateBodyContact();
+    this.updateCoffee(dt);
+
+    for (const p of this.players.values()) {
+      p.history.push({ time: this.time, x: p.move.x, y: p.move.y, z: p.move.z, h: heightOf(p.move) });
+      while (p.history.length && p.history[0]!.time < this.time - HISTORY_SECONDS) p.history.shift();
+    }
+
+    if (this.phase === 'playing') {
+      const winners = this.mode.checkRoundEnd(this);
+      if (winners) this.endRound(winners);
+    }
+  }
+
+  // ---------------------------------------------------------------- snapshots
+
+  propState(prop: Prop): PropSnap {
+    const t = prop.body.translation();
+    const q = prop.body.rotation();
+    return [prop.id, round(t.x), round(t.y), round(t.z), round(q.x), round(q.y), round(q.z), round(q.w)];
+  }
+
+  worldState(): { mapId: string; props: { id: number; type: string; s: PropSnap }[]; broken: number[] } {
+    return {
+      mapId: this.map.id,
+      props: [...this.props.values()].map((p) => ({ id: p.id, type: p.type, s: this.propState(p) })),
+      broken: [...this.world.broken],
+    };
+  }
+
+  matchState(): MatchSnap {
+    const timeLeft = this.phase === 'playing' ? Math.max(0, this.timeLeft) : Math.max(0, this.phaseTimer);
+    return {
+      phase: this.phase, mode: this.mode.id, timeLeft: round(timeLeft, 1), round: this.round,
+      totalRounds: this.mode.totalRounds(this.settings), suddenDeath: this.suddenDeath, winners: this.winners,
+    };
+  }
+
+  private playerSnap(p: Player): PlayerSnap {
+    const pos = p.ragdoll ? p.ragdoll.body.translation() : p.move;
+    const vel = playerVelocity(p);
+    let flags = 0;
+    if (p.alive) flags |= PlayerFlag.Alive;
+    if (p.ragdoll) flags |= PlayerFlag.Ragdoll;
+    if (p.move.crouch) flags |= PlayerFlag.Crouch;
+    if (p.move.slide > 0) flags |= PlayerFlag.Slide;
+    if (p.move.ground) flags |= PlayerFlag.Ground;
+    if (p.immunity > 0) flags |= PlayerFlag.Immune;
+    if (p.firing || p.gadgets[p.slot]!.windup > 0) flags |= PlayerFlag.Firing;
+    if (p.protection > 0) flags |= PlayerFlag.Protected;
+    if (!p.alive && p.ragdoll) flags |= PlayerFlag.Body;
+    const snap: PlayerSnap = {
+      id: p.id,
+      p: [round(pos.x), round(pos.y), round(pos.z)],
+      v: [round(vel.x, 2), round(vel.y, 2), round(vel.z, 2)],
+      yaw: round(p.yaw), pitch: round(p.pitch), f: flags, n: Math.max(0, Math.ceil(p.nerves)),
+      g: p.gadgets[p.slot]!.id, carry: p.carry,
+    };
+    if (p.ragdoll) {
+      const q = p.ragdoll.body.rotation();
+      snap.q = [round(q.x), round(q.y), round(q.z), round(q.w)];
+    }
+    return snap;
+  }
+
+  selfState(p: Player): SelfState {
+    const carried = p.carry ? this.props.get(p.carry) : undefined;
+    return {
+      move: p.move,
+      speedMul: carried && p.carryMode === 'hands' ? Math.max(0.55, 1 - carried.mass * this.balance.movement.carrySpeedPenaltyPerKg) : 1,
+      nerves: Math.max(0, Math.ceil(p.nerves)),
+      alive: p.alive,
+      ragdoll: !!p.ragdoll,
+      slot: p.slot,
+      gadgets: p.gadgets.map((g) => ({
+        id: g.id, cd: round(g.cd, 2), charges: g.charges, heat: round(g.heat, 2), locked: g.locked > 0,
+      })),
+      carry: p.carry,
+      charge: round(p.charge, 2),
+      respawnIn: !p.alive && this.mode.respawns && this.phase === 'playing' ? round(Math.max(0, p.respawnTimer), 1) : -1,
+      protected: p.protection > 0,
+    };
+  }
+
+  /** Shared part of a snapshot. Clears the pending events and prop changes. */
+  collectSnapshot(): {
+    players: PlayerSnap[]; props: PropSnap[]; items: ItemSnap[]; coffee: number[]; match: MatchSnap; events: GameEvent[];
+  } {
+    const players = [...this.players.values()].filter((p) => p.active && (p.alive || p.ragdoll)).map((p) => this.playerSnap(p));
+    const props: PropSnap[] = [];
+    for (const id of this.changedProps) {
+      const prop = this.props.get(id);
+      if (prop) props.push(this.propState(prop));
+    }
+    this.changedProps.clear();
+    const items: ItemSnap[] = [...this.items.values()].map((i) => ({
+      id: i.id, k: i.kind, owner: i.owner,
+      p: [round(i.pos.x), round(i.pos.y), round(i.pos.z)],
+      v: [round(i.vel.x, 2), round(i.vel.y, 2), round(i.vel.z, 2)],
+    }));
+    const coffee = this.coffee.flatMap((cd, i) => (cd <= 0 ? [i] : []));
+    const events = this.events;
+    this.events = [];
+    return { players, props, items, coffee, match: this.matchState(), events };
+  }
+
+  shouldSnapshot(): boolean {
+    return this.tickCount % SNAPSHOT_EVERY === 0;
+  }
+}

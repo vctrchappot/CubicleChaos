@@ -1,0 +1,137 @@
+import { Audio } from './audio.ts';
+import { Input } from './input.ts';
+import { Net } from './net.ts';
+import { loadModels } from './render/assets.ts';
+import { inSession, leaveSession, loadPrefs, savePrefs } from './prefs.ts';
+import { Session } from './session.ts';
+import { Ui } from './ui.ts';
+
+const canvas = document.getElementById('game') as HTMLCanvasElement;
+const prefs = loadPrefs();
+const input = new Input(canvas);
+const audio = new Audio();
+input.sensitivity = prefs.sensitivity;
+audio.setVolume(prefs.volume);
+
+let net: Net | null = null;
+let session: Session | null = null;
+
+const ui = new Ui(
+  {
+    join(name) {
+      prefs.name = name;
+      savePrefs(prefs);
+      audio.unlock();
+      connect();
+    },
+    settings: (settings) => net?.send({ t: 'settings', settings }),
+    start: () => {
+      audio.unlock();
+      net?.send({ t: 'start' });
+      // Grab the mouse right away so the host is in the game when it starts.
+      input.lock();
+    },
+    abort: () => net?.send({ t: 'abort' }),
+    kick: (id) => net?.send({ t: 'kick', id }),
+    loadout(loadout) {
+      prefs.loadout = loadout;
+      savePrefs(prefs);
+      net?.send({ t: 'loadout', loadout });
+    },
+    resume: () => {
+      ui.menu(false);
+      input.lock();
+    },
+    leave() {
+      leaveSession();
+      net?.close();
+      location.reload();
+    },
+  },
+  prefs.name,
+  prefs.loadout,
+);
+
+function connect(): void {
+  if (net) return;
+  ui.joinError('');
+  net = new Net(
+    {
+      message(msg) {
+        if (msg.t === 'error') {
+          ui.joinError(msg.message);
+          if (msg.fatal) {
+            leaveSession();
+            net = null;
+            session?.reset();
+            input.enabled = false;
+            input.unlock();
+            ui.connection(true);
+            ui.screen('join');
+          }
+          return;
+        }
+        session?.handle(msg);
+      },
+      status: (connected) => ui.connection(connected),
+    },
+    () => ({ name: prefs.name, loadout: prefs.loadout }),
+  );
+}
+
+async function boot(): Promise<void> {
+  // Text drawn into 3D textures needs the font to be ready.
+  await Promise.race([
+    Promise.all([document.fonts.load('800 32px Inter'), document.fonts.load('900 32px Inter')]),
+    new Promise((resolve) => setTimeout(resolve, 1500)),
+  ]).catch(() => {});
+
+  try {
+    await loadModels();
+  } catch (error) {
+    ui.joinError('Die Spieldaten konnten nicht geladen werden. Bitte die Seite neu laden.');
+    ui.screen('join');
+    console.error(error);
+    return;
+  }
+
+  try {
+    session = new Session(canvas, prefs, input, audio, ui, () => net);
+  } catch (error) {
+    ui.joinError('Dein Browser unterstützt WebGL nicht (oder die Grafikbeschleunigung ist deaktiviert).');
+    ui.screen('join');
+    console.error(error);
+    return;
+  }
+  bindSettings();
+  // A reload during a session returns straight to the seat.
+  if (inSession() && prefs.name) connect();
+}
+
+function bindSettings(): void {
+  const slider = (id: 'sensitivity' | 'fov' | 'volume', format: (v: number) => string, apply: (v: number) => void) => {
+    const node = document.getElementById(id) as HTMLInputElement;
+    const output = node.parentElement!.querySelector('output')!;
+    node.value = String(prefs[id]);
+    output.textContent = format(prefs[id]);
+    node.addEventListener('input', () => {
+      prefs[id] = Number(node.value);
+      output.textContent = format(prefs[id]);
+      apply(prefs[id]);
+      savePrefs(prefs);
+    });
+  };
+  slider('sensitivity', (v) => v.toFixed(2), (v) => (input.sensitivity = v));
+  slider('fov', (v) => `${v}°`, () => {});
+  slider('volume', (v) => `${Math.round(v * 100)}%`, (v) => audio.setVolume(v));
+  const shadows = document.getElementById('shadows') as HTMLInputElement;
+  shadows.checked = prefs.shadows;
+  shadows.addEventListener('change', () => {
+    prefs.shadows = shadows.checked;
+    savePrefs(prefs);
+    session?.setShadows(prefs.shadows);
+  });
+}
+
+window.addEventListener('pointerdown', () => audio.unlock());
+void boot();

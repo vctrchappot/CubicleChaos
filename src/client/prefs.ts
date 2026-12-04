@@ -1,0 +1,68 @@
+import type { Loadout } from '../shared/protocol.ts';
+
+/* Per-browser conveniences. Storage may be unavailable, so every access is guarded. */
+
+export interface Prefs {
+  name: string;
+  loadout: Loadout;
+  sensitivity: number;
+  fov: number;
+  volume: number;
+  shadows: boolean;
+}
+
+const KEY = 'cubicle-chaos:prefs';
+const TOKEN = 'cubicle-chaos:token';
+
+const defaults: Prefs = { name: '', loadout: ['boxer', 'taser'], sensitivity: 1, fov: 100, volume: 0.6, shadows: true };
+
+export function loadPrefs(): Prefs {
+  try {
+    return { ...defaults, ...(JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Prefs>) };
+  } catch {
+    return { ...defaults };
+  }
+}
+
+export function savePrefs(prefs: Prefs): void {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(prefs));
+  } catch {
+    // Not persisting preferences is fine.
+  }
+}
+
+/** The tab keeps its own seat; a reopened browser falls back to the last one. */
+export function loadToken(): string {
+  try {
+    return sessionStorage.getItem(TOKEN) ?? localStorage.getItem(TOKEN) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export function saveToken(token: string): void {
+  try {
+    sessionStorage.setItem(TOKEN, token);
+    localStorage.setItem(TOKEN, token);
+  } catch {
+    // Reconnecting then only works while the page stays open.
+  }
+}
+
+export function inSession(): boolean {
+  try {
+    return sessionStorage.getItem(TOKEN) !== null;
+  } catch {
+    return false;
+  }
+}
+
+export function leaveSession(): void {
+  try {
+    sessionStorage.removeItem(TOKEN);
+    localStorage.removeItem(TOKEN);
+  } catch {
+    // Nothing to clean up.
+  }
+}

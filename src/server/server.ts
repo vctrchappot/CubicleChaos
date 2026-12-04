@@ -1,0 +1,176 @@
+import { createReadStream, existsSync, statSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { IncomingMessage, Server, ServerResponse } from 'node:http';
+import { networkInterfaces } from 'node:os';
+import { extname, join, normalize, sep } from 'node:path';
+import { WebSocketServer } from 'ws';
+import type { Balance } from '../shared/balance.ts';
+import { TICK } from '../shared/protocol.ts';
+import { initPhysics } from './game/physics.ts';
+import { Room } from './room.ts';
+
+const MIME: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.woff2': 'font/woff2',
+  '.map': 'application/json',
+};
+
+/** LAN addresses, real network adapters first. */
+export function lanAddresses(): string[] {
+  const virtual = /vethernet|virtual|vmware|vbox|docker|wsl|hyper-v|loopback|tailscale|zerotier|wireguard|vpn|tun|tap/i;
+  const found: { address: string; rank: number }[] = [];
+  for (const [name, list] of Object.entries(networkInterfaces())) {
+    for (const iface of list ?? []) {
+      if (iface.family !== 'IPv4' || iface.internal || iface.address.startsWith('169.254.')) continue;
+      const rank = (virtual.test(name) ? 10 : 0) + (iface.address.startsWith('192.168.') ? 0 : iface.address.startsWith('10.') ? 1 : 2);
+      found.push({ address: iface.address, rank });
+    }
+  }
+  return found.sort((a, b) => a.rank - b.rank).map((f) => f.address);
+}
+
+function isLocalAddress(address: string | undefined): boolean {
+  if (!address) return false;
+  const plain = address.replace(/^::ffff:/, '');
+  return plain === '::1' || plain.startsWith('127.') || lanAddresses().includes(plain);
+}
+
+function serveStatic(root: string, request: IncomingMessage, response: ServerResponse): void {
+  let path: string;
+  try {
+    path = decodeURIComponent(new URL(request.url ?? '/', 'http://localhost').pathname);
+  } catch {
+    response.writeHead(400).end();
+    return;
+  }
+  const file = normalize(join(root, path === '/' ? 'index.html' : path));
+  if (!file.startsWith(root + sep) || !existsSync(file) || !statSync(file).isFile()) {
+    response.writeHead(404, { 'content-type': 'text/plain' }).end('Not found');
+    return;
+  }
+  response.writeHead(200, {
+    'content-type': MIME[extname(file)] ?? 'application/octet-stream',
+    'cache-control': 'no-cache',
+    'x-content-type-options': 'nosniff',
+  });
+  createReadStream(file).pipe(response);
+}
+
+export interface RunningServer {
+  port: number;
+  room: Room;
+  urls: string[];
+  close(): Promise<void>;
+}
+
+function listen(server: Server, port: number, attempts: number): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const onError = (error: NodeJS.ErrnoException) => {
+      if ((error.code === 'EADDRINUSE' || error.code === 'EACCES') && attempts > 0) resolve(listen(server, port + 1, attempts - 1));
+      else reject(error);
+    };
+    server.once('error', onError);
+    server.listen(port, '0.0.0.0', () => {
+      server.removeListener('error', onError);
+      const address = server.address();
+      resolve(typeof address === 'object' && address ? address.port : port);
+    });
+  });
+}
+
+export async function startServer(options: { port: number; clientDir: string; balance: Balance }): Promise<RunningServer> {
+  await initPhysics();
+  const clientDir = normalize(options.clientDir);
+  const http = createServer((request, response) => serveStatic(clientDir, request, response));
+  const port = await listen(http, options.port, options.port === 0 ? 0 : 20);
+  const urls = lanAddresses().map((ip) => `http://${ip}:${port}`);
+  const room = new Room(options.balance, urls);
+
+  const wss = new WebSocketServer({
+    server: http,
+    path: '/ws',
+    maxPayload: 4096,
+    // Only pages served by this server may connect from a browser.
+    verifyClient: ({ origin, req }: { origin: string; req: IncomingMessage }) => {
+      if (!origin) return true;
+      try {
+        return new URL(origin).host === req.headers.host;
+      } catch {
+        return false;
+      }
+    },
+  });
+
+  wss.on('connection', (socket, request) => {
+    const local = isLocalAddress(request.socket.remoteAddress);
+    request.socket.setNoDelay(true);
+    let memberId = 0;
+    let budget = 400;
+    let alive = true;
+    const refill = setInterval(() => {
+      budget = 400;
+    }, 1000);
+    const heartbeat = setInterval(() => {
+      if (!alive) return socket.terminate();
+      alive = false;
+      socket.ping();
+    }, 4000);
+    socket.on('pong', () => {
+      alive = true;
+    });
+    socket.on('message', (data) => {
+      alive = true;
+      if (--budget < 0) return;
+      try {
+        memberId = room.receive(socket, memberId, data.toString(), local);
+      } catch (error) {
+        console.error('Fehler bei Client-Nachricht:', error);
+      }
+    });
+    socket.on('error', () => socket.terminate());
+    socket.on('close', () => {
+      clearInterval(refill);
+      clearInterval(heartbeat);
+      room.disconnect(socket, memberId);
+    });
+  });
+
+  // Fixed-step loop. Timers are coarse on some systems, so catch up in whole ticks.
+  let last = performance.now();
+  let accumulator = 0;
+  const loop = setInterval(() => {
+    const now = performance.now();
+    accumulator += Math.min(0.25, (now - last) / 1000);
+    last = now;
+    while (accumulator >= TICK) {
+      accumulator -= TICK;
+      try {
+        room.tick();
+      } catch (error) {
+        console.error('Fehler in der Spielsimulation, Match wird beendet:', error);
+        try {
+          room.endMatch();
+        } catch {
+          room.game = null;
+        }
+      }
+    }
+  }, 4);
+
+  return {
+    port,
+    room,
+    urls,
+    close: () =>
+      new Promise((resolve) => {
+        clearInterval(loop);
+        for (const client of wss.clients) client.terminate();
+        wss.close();
+        http.closeAllConnections();
+        http.close(() => resolve());
+      }),
+  };
+}

@@ -1,0 +1,259 @@
+// Converts selected models of the two source asset packs into assets/models.bin:
+// flat-shaded, vertex-coloured triangles, already scaled and oriented for the game.
+// The game itself only needs that file; run this again after changing the list.
+//
+//   node tools/import-assets.mjs <unpacked Office Pack dir> <unpacked Ultimate Guns Pack dir>
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { inflateSync } from 'node:zlib';
+import * as THREE from 'three';
+import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
+import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
+
+/*
+ * name: key used by the client. file: path inside the pack.
+ * yaw: degrees around Y, applied before scaling. In game, "front" is -Z.
+ * size: target size in metres [x, y, z]; null keeps the proportions for that axis.
+ * anchor 'origin' keeps the model's own origin (gun grips), otherwise it is centred.
+ * recolor: material name -> colour, to match the game's palette; color: one colour for all.
+ */
+const OFFICE = [
+  // Physics props: sizes match PROP_SHAPES in src/shared/content.ts.
+  { name: 'chair', file: 'Office Chair/OfficeChair.fbx', size: [0.62, 1.0, 0.66], yaw: 180, recolor: { Chair: '#3f5c9a', Grey: '#9aa0ab', Black: '#2b2f38' } },
+  { name: 'monitor', file: 'Computer Screen/computerScreen.obj', size: [0.76, 0.54, 0.2], yaw: 0, recolor: { metal: '#4cc3ff', metalDark: '#2b2f38' } },
+  { name: 'printer', file: 'Office Printer / Copier/model.obj', size: [0.9, 0.6, 0.7], yaw: 0, space: 'srgb' },
+  { name: 'box', file: 'Cardboard Box/Cardboard Box.fbx', size: [0.56, 0.5, 0.56], yaw: 0, recolor: { mat19: '#8a6238', mat20: '#c89a63' } },
+  { name: 'plant', file: 'Houseplant/Houseplant_2.fbx', size: [0.64, 0.9, 0.64], yaw: 0 },
+  { name: 'cooler', file: 'Water Cooler/WaterCooler.obj', size: [0.54, 1.3, 0.56], yaw: 90 },
+  { name: 'bin', file: 'Trashcan/Trashcan_Cylindric.fbx', size: [0.43, 0.56, 0.43], yaw: 0, recolor: { LightMetal: '#8a909c' } },
+  // Pickup.
+  { name: 'mug', file: 'Mug/496 Mugs.obj', size: [null, 0.34, null], yaw: 0 },
+  // Furniture standing in for collision boxes of the map (stretched to the box).
+  { name: 'desk', file: 'Desk/Desk.fbx', size: [1.8, 0.8, 0.9], yaw: 0, recolor: { Wood: '#e8d2ac', DarkWood: '#a98a64' } },
+  { name: 'couch', file: 'Couch Medium/Couch_Medium1.fbx', size: [3, 1.15, 0.9], yaw: 0, recolor: { Couch_Blue: '#e0795a', Black: '#3a2b2b' } },
+  { name: 'table', file: 'Table/model.obj', size: [2, 0.8, 1.2], yaw: 0, color: '#b9845a' },
+  { name: 'coffeetable', file: 'Coffee Table/model.obj', size: [1.4, 0.42, 0.8], yaw: 0, space: 'srgb' },
+  { name: 'vending', file: 'Vending Machine/vendo.fbx', size: [1.2, 2.2, 1.4], yaw: 180 },
+  { name: 'cabinet', file: 'File Cabinet/FileCabinet.fbx', size: [0.7, 1.4, 0.65], yaw: 90, recolor: { Metal_1: '#8d97a8', Metal_Handle: '#d9dee6' } },
+  { name: 'bookshelf', file: 'Medium Book Shelf/MediumBookShelf1.fbx', size: [2.6, 2.2, 0.45], yaw: 180 },
+  // Small decoration without collision.
+  { name: 'keyboard', file: 'Keyboard/1329_Keyboard.obj', size: [0.5, null, null], yaw: 0 },
+  { name: 'phone', file: 'Office Phone/Phone.fbx', size: [0.26, null, null], yaw: 180, recolor: { 'Grey Plastic': '#3a3f4b' } },
+  { name: 'soda', file: 'Soda/Soda.fbx', size: [null, 0.17, null], yaw: 0 },
+  { name: 'clock', file: 'Analog clock/1345 Analog Clock.obj', size: [null, 0.7, null], yaw: 90 },
+  { name: 'whiteboard', file: 'Whiteboard/WhiteBoard_01.obj', size: [3.4, 1.7, null], yaw: 180 },
+  { name: 'exitsign', file: 'Fire Exit Sign/FireExitSign.fbx', size: [null, 0.42, null], yaw: 0 },
+  // Gadget.
+  { name: 'extinguisher', file: 'Fire Extinguisher/Extinguisher.obj', size: [null, 0.4, null], yaw: 0 },
+];
+
+/*
+ * The gun meshes only serve as bodies for slapstick gadgets: they are repainted in
+ * toy colours and get their own attachments in render/models.ts.
+ */
+const toy = (main, dark, accent) => ({
+  Main: main, MainDark: dark, MainLight: accent, Metal: main, DarkMetal: dark, LightMetal: accent,
+  Wood: accent, DarkWood: dark, Black: '#22252c', Black2: '#22252c', Grey: accent, Green: main, Glass: '#7fd0f5',
+});
+const GUNS = [
+  { name: 'gun-boxer', file: 'Shotgun Short Stock/Shotgun_ShortStock.fbx', length: 0.5, thick: 3.2, recolor: toy('#3d6fd0', '#29467f', '#ffc53d') },
+  { name: 'gun-taser', file: 'Pistol/Pistol_1.fbx', length: 0.36, thick: 1.6, recolor: toy('#f5d90a', '#b79f00', '#22252c') },
+  { name: 'gun-blower', file: 'Submachine Gun/SubmachineGun_2.fbx', length: 0.52, thick: 2.4, recolor: toy('#30a46c', '#1d6b46', '#c9ccd4') },
+  { name: 'gun-plunger', file: 'Shotgun Sawed Off/Shotgun_SawedOff.fbx', length: 0.46, thick: 2.2, recolor: toy('#0090ff', '#00609f', '#ffffff') },
+  { name: 'gun-gravity', file: 'Bullpup/Bullpup_1.fbx', length: 0.54, thick: 3, recolor: toy('#12a594', '#0b6d63', '#d6b3f2') },
+].map((g) => ({ ...g, yaw: 90, anchor: 'origin' }));
+
+// The loaders expect a browser; texture images are read separately below.
+globalThis.window ??= globalThis;
+globalThis.self ??= globalThis;
+globalThis.document ??= { createElementNS: () => ({ style: {}, addEventListener() {}, removeEventListener() {} }) };
+
+/** Minimal PNG reader for the tiny palette textures (8 bit, not interlaced). */
+function readPng(path) {
+  const data = readFileSync(path);
+  let width = 0, height = 0, type = 0, depth = 0, palette = null;
+  const idat = [];
+  for (let at = 8; at < data.length; ) {
+    const length = data.readUInt32BE(at);
+    const chunk = data.toString('latin1', at + 4, at + 8);
+    const body = data.subarray(at + 8, at + 8 + length);
+    if (chunk === 'IHDR') {
+      width = body.readUInt32BE(0);
+      height = body.readUInt32BE(4);
+      depth = body[8];
+      type = body[9];
+      if (body[12] !== 0) throw new Error(`interlaced PNG: ${path}`);
+    } else if (chunk === 'PLTE') palette = body;
+    else if (chunk === 'IDAT') idat.push(body);
+    at += 12 + length;
+  }
+  if (width > 4096 || height > 4096 || depth !== 8) throw new Error(`unsupported PNG: ${path}`);
+  const channels = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 }[type];
+  const stride = width * channels;
+  const raw = inflateSync(Buffer.concat(idat));
+  const pixels = Buffer.alloc(stride * height);
+  for (let y = 0; y < height; y++) {
+    const filter = raw[y * (stride + 1)];
+    for (let x = 0; x < stride; x++) {
+      const a = x >= channels ? pixels[y * stride + x - channels] : 0;
+      const b = y > 0 ? pixels[(y - 1) * stride + x] : 0;
+      const c = x >= channels && y > 0 ? pixels[(y - 1) * stride + x - channels] : 0;
+      let predictor = 0;
+      if (filter === 1) predictor = a;
+      else if (filter === 2) predictor = b;
+      else if (filter === 3) predictor = (a + b) >> 1;
+      else if (filter === 4) {
+        const p = a + b - c;
+        const pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c);
+        predictor = pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+      }
+      pixels[y * stride + x] = (raw[y * (stride + 1) + 1 + x] + predictor) & 255;
+    }
+  }
+  return (u, v) => {
+    const x = Math.min(width - 1, Math.floor((((u % 1) + 1) % 1) * width));
+    const y = Math.min(height - 1, Math.floor((((1 - v) % 1) + 1) % 1 * height));
+    const at = y * stride + x * channels;
+    if (type === 3) return [...palette.subarray(pixels[at] * 3, pixels[at] * 3 + 3)];
+    return channels < 3 ? [pixels[at], pixels[at], pixels[at]] : [pixels[at], pixels[at + 1], pixels[at + 2]];
+  };
+}
+
+function readMtl(path) {
+  const materials = new Map();
+  let current;
+  for (const line of readFileSync(path, 'utf8').split(/\r?\n/)) {
+    const [key, ...rest] = line.trim().split(/\s+/);
+    if (key === 'newmtl') materials.set(rest.join(' '), (current = { rgb: [0.8, 0.8, 0.8], sample: null }));
+    else if (key === 'Kd' && current) current.rgb = rest.slice(0, 3).map(Number);
+    else if (key === 'map_Kd' && current) {
+      const file = rest.join(' ').split(/[\\/]/).pop();
+      const texture = join(dirname(path), file);
+      if (file.toLowerCase().endsWith('.png') && existsSync(texture)) current.sample = readPng(texture);
+    }
+  }
+  return materials;
+}
+
+const linearToSrgb = (v) => (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055);
+const byte = (v) => Math.max(0, Math.min(255, Math.round(v * 255)));
+const hexBytes = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+
+/** Returns flat arrays of positions and sRGB colour bytes, three vertices per triangle. */
+function load(dir, entry) {
+  const path = join(dir, entry.file);
+  const positions = [];
+  const colors = [];
+  let root;
+  let mtl = new Map();
+  const fbx = path.endsWith('.fbx');
+  if (fbx) {
+    const buffer = readFileSync(path);
+    root = new FBXLoader().parse(buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength), '');
+  } else {
+    const text = readFileSync(path, 'utf8');
+    root = new OBJLoader().parse(text);
+    const lib = /^mtllib (.+)$/m.exec(text)?.[1].trim();
+    if (lib && existsSync(join(dirname(path), lib))) mtl = readMtl(join(dirname(path), lib));
+  }
+  root.updateMatrixWorld(true);
+  const turn = new THREE.Matrix4().makeRotationY(((entry.yaw ?? 0) * Math.PI) / 180);
+  const point = new THREE.Vector3();
+  root.traverse((mesh) => {
+    if (!mesh.isMesh) return;
+    const geometry = mesh.geometry;
+    const position = geometry.getAttribute('position');
+    const uv = geometry.getAttribute('uv');
+    const index = geometry.index;
+    const count = index ? index.count : position.count;
+    const list = [mesh.material].flat();
+    const groups = geometry.groups.length ? geometry.groups : [{ start: 0, count, materialIndex: 0 }];
+    const matrix = turn.clone().multiply(mesh.matrixWorld);
+    const flipped = matrix.determinant() < 0;
+    for (const group of groups) {
+      const material = list[group.materialIndex] ?? list[0];
+      const info = mtl.get(material.name);
+      for (let i = group.start; i + 2 < Math.min(group.start + group.count, count); i += 3) {
+        const corners = [0, 1, 2].map((k) => (index ? index.getX(i + k) : i + k));
+        if (flipped) corners.reverse();
+        let rgb;
+        if (entry.color) {
+          rgb = hexBytes(entry.color);
+        } else if (entry.recolor?.[material.name]) {
+          rgb = hexBytes(entry.recolor[material.name]);
+        } else if (info?.sample && uv) {
+          const u = corners.reduce((sum, c) => sum + uv.getX(c), 0) / 3;
+          const v = corners.reduce((sum, c) => sum + uv.getY(c), 0) / 3;
+          rgb = info.sample(u, v);
+        } else {
+          // Blender exports linear colours, which the loaders mistake for sRGB.
+          const source = info ? info.rgb : material.color.getRGB({}, THREE.SRGBColorSpace);
+          const values = Array.isArray(source) ? source : [source.r, source.g, source.b];
+          rgb = values.map((value) => byte(entry.space === 'srgb' ? value : linearToSrgb(value)));
+        }
+        for (const corner of corners) {
+          point.fromBufferAttribute(position, corner).applyMatrix4(matrix);
+          positions.push(point.x, point.y, point.z);
+          colors.push(...rgb);
+        }
+      }
+    }
+  });
+  return { positions, colors };
+}
+
+/** Scales into metres and quantises to 16 bit within the bounding box. */
+function encode(entry, { positions, colors }) {
+  const min = [Infinity, Infinity, Infinity];
+  const max = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < positions.length; i++) {
+    min[i % 3] = Math.min(min[i % 3], positions[i]);
+    max[i % 3] = Math.max(max[i % 3], positions[i]);
+  }
+  const extent = max.map((v, a) => v - min[a] || 1);
+  const wanted = entry.length ? [null, null, entry.length] : entry.size;
+  const given = wanted.map((v, a) => (v === null ? null : v / extent[a])).filter((v) => v !== null);
+  const uniform = given.reduce((sum, v) => sum + v, 0) / given.length;
+  const scale = wanted.map((v, a) => (v === null ? uniform : v / extent[a]));
+  if (entry.thick) scale[0] *= entry.thick;
+  const size = extent.map((v, a) => v * scale[a]);
+  const start = entry.anchor === 'origin' ? min.map((v, a) => v * scale[a]) : size.map((v) => -v / 2);
+  const quantised = new Uint16Array(positions.length);
+  for (let i = 0; i < positions.length; i++) quantised[i] = Math.round(((positions[i] - min[i % 3]) / extent[i % 3]) * 65535);
+  const round = (v) => Math.round(v * 10000) / 10000;
+  return {
+    meta: { count: positions.length / 3, min: start.map(round), size: size.map(round) },
+    positions: Buffer.from(quantised.buffer),
+    // Padded so that the next model starts on an even byte.
+    colors: Buffer.from(colors.length % 2 ? [...colors, 0] : colors),
+  };
+}
+
+const [officeDir, gunsDir] = process.argv.slice(2);
+if (!officeDir || !gunsDir) {
+  console.error('usage: node tools/import-assets.mjs <office pack dir> <guns pack dir>');
+  process.exit(1);
+}
+
+const models = {};
+const chunks = [];
+let offset = 0;
+for (const [dir, list] of [[officeDir, OFFICE], [gunsDir, GUNS]]) {
+  for (const entry of list) {
+    const { meta, positions, colors } = encode(entry, load(dir, entry));
+    models[entry.name] = { offset, ...meta };
+    chunks.push(positions, colors);
+    offset += positions.length + colors.length;
+    console.log(`${entry.name.padEnd(14)} ${String(meta.count / 3).padStart(6)} triangles  ${meta.size.join(' × ')} m`);
+  }
+}
+let header = JSON.stringify({ models });
+// 4 byte length + header must be even for the 16 bit views.
+if (Buffer.byteLength(header) % 2) header += ' ';
+const length = Buffer.alloc(4);
+length.writeUInt32LE(Buffer.byteLength(header));
+const out = join(dirname(fileURLToPath(import.meta.url)), '../assets/models.bin');
+const file = Buffer.concat([length, Buffer.from(header), ...chunks]);
+writeFileSync(out, file);
+console.log(`wrote ${out} (${(file.length / 1024).toFixed(0)} KiB)`);

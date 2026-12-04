@@ -1,0 +1,177 @@
+import type { Balance } from './balance.ts';
+import type { GadgetId } from './content.ts';
+import type { V3 } from './math.ts';
+import type { MoveState } from './movement.ts';
+
+export const PROTOCOL_VERSION = 1;
+export const TICK_RATE = 60;
+export const TICK = 1 / TICK_RATE;
+/** Snapshots are sent every n-th simulation tick. */
+export const SNAPSHOT_EVERY = 2;
+export const MAX_PLAYERS = 12;
+
+export type ModeId = 'ffa' | 'lms';
+export type Phase = 'lobby' | 'countdown' | 'playing' | 'roundEnd' | 'matchEnd';
+export type Loadout = [GadgetId, GadgetId];
+
+export interface MatchSettings {
+  mode: ModeId;
+  mapId: string;
+  /** FFA: number of rounds. */
+  rounds: number;
+  /** LMS: round wins needed. */
+  winsNeeded: number;
+  roundTime: number;
+  bots: number;
+  botSkill: 'easy' | 'normal' | 'hard';
+}
+
+export interface InputCmd {
+  seq: number;
+  buttons: number;
+  yaw: number;
+  pitch: number;
+  slot: number;
+  /** Server time of the world the player was looking at (lag compensation). */
+  viewTime: number;
+}
+
+export type ClientMessage =
+  | { t: 'hello'; v: number; name: string; token: string; loadout: Loadout }
+  | { t: 'in'; c: InputCmd }
+  | { t: 'loadout'; loadout: Loadout }
+  | { t: 'settings'; settings: Partial<MatchSettings> }
+  | { t: 'start' }
+  | { t: 'abort' }
+  | { t: 'kick'; id: number }
+  | { t: 'ping'; ts: number; rtt?: number };
+
+export interface LobbyPlayer {
+  id: number;
+  name: string;
+  color: string;
+  bot: boolean;
+  host: boolean;
+  connected: boolean;
+  loadout: Loadout;
+  score: number;
+  kos: number;
+  deaths: number;
+  wins: number;
+  ping: number;
+}
+
+export interface GadgetSlotState {
+  id: GadgetId;
+  /** Seconds until usable again. */
+  cd: number;
+  charges: number;
+  /** 0..1, only used by gadgets that overheat. */
+  heat: number;
+  locked: boolean;
+}
+
+export interface SelfState {
+  move: MoveState;
+  speedMul: number;
+  nerves: number;
+  alive: boolean;
+  ragdoll: boolean;
+  slot: number;
+  gadgets: GadgetSlotState[];
+  carry: number;
+  charge: number;
+  respawnIn: number;
+  protected: boolean;
+}
+
+export const PlayerFlag = {
+  Alive: 1,
+  Ragdoll: 2,
+  Crouch: 4,
+  Slide: 8,
+  Ground: 16,
+  Immune: 32,
+  Firing: 64,
+  Protected: 128,
+  /** Eliminated but the body is still tumbling around. */
+  Body: 256,
+} as const;
+
+export interface PlayerSnap {
+  id: number;
+  p: [number, number, number];
+  v: [number, number, number];
+  yaw: number;
+  pitch: number;
+  f: number;
+  n: number;
+  g: GadgetId;
+  carry: number;
+  /** Ragdoll body orientation. */
+  q?: [number, number, number, number];
+}
+
+/** id, x, y, z, qx, qy, qz, qw */
+export type PropSnap = [number, number, number, number, number, number, number, number];
+
+export type ItemKind = 'fist' | 'plunger' | 'banana' | 'pad' | 'puddle';
+
+export interface ItemSnap {
+  id: number;
+  k: ItemKind;
+  p: [number, number, number];
+  v: [number, number, number];
+  owner: number;
+}
+
+export interface MatchSnap {
+  phase: Phase;
+  mode: ModeId;
+  timeLeft: number;
+  round: number;
+  totalRounds: number;
+  suddenDeath: boolean;
+  winners: number[];
+}
+
+export interface Snapshot {
+  t: 's';
+  time: number;
+  ack: number;
+  self: SelfState | null;
+  players: PlayerSnap[];
+  props: PropSnap[];
+  items: ItemSnap[];
+  /** Indices of coffee pickups that are currently available. */
+  coffee: number[];
+  match: MatchSnap;
+  events: GameEvent[];
+}
+
+export type HitSource = GadgetId | 'shove' | 'prop' | 'explosion' | 'bowling' | 'fall' | 'impact' | 'drain' | 'slide';
+
+export type GameEvent =
+  | { k: 'hit'; target: number; attacker: number; source: HitSource; damage: number; pos: V3; ragdoll: boolean }
+  | { k: 'ko'; victim: number; killer: number; source: HitSource; ringout: boolean }
+  | { k: 'use'; id: number; gadget: GadgetId | 'shove' | 'throw' | 'grab'; pos: V3; dir: V3; end?: V3 }
+  | { k: 'glass'; id: number; dir: V3 }
+  | { k: 'bonk'; pos: V3; power: number; ceiling: boolean; id: number }
+  | { k: 'boom'; pos: V3; radius: number }
+  | { k: 'splash'; pos: V3 }
+  | { k: 'slip'; id: number; pos: V3 }
+  | { k: 'bounce'; pos: V3 }
+  | { k: 'deflect'; pos: V3 }
+  | { k: 'coffee'; id: number; pos: V3 }
+  | { k: 'spawn'; id: number; pos: V3 }
+  | { k: 'countdown'; n: number }
+  | { k: 'round'; type: 'start' | 'end' | 'sudden' };
+
+export type ServerMessage =
+  | { t: 'welcome'; id: number; token: string; host: boolean; balance: Balance; urls: string[]; time: number }
+  | { t: 'lobby'; players: LobbyPlayer[]; settings: MatchSettings; hostId: number; phase: Phase }
+  /** Complete world state, sent on join and whenever a round resets. */
+  | { t: 'world'; mapId: string; props: { id: number; type: string; s: PropSnap }[]; broken: number[] }
+  | Snapshot
+  | { t: 'pong'; ts: number; time: number }
+  | { t: 'error'; message: string; fatal: boolean };

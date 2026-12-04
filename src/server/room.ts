@@ -1,0 +1,336 @@
+import { randomBytes } from 'node:crypto';
+import type { Balance } from '../shared/balance.ts';
+import { PLAYER_COLORS } from '../shared/content.ts';
+import { MAPS } from '../shared/maps/index.ts';
+import { MAX_PLAYERS, PROTOCOL_VERSION } from '../shared/protocol.ts';
+import type { ClientMessage, InputCmd, LobbyPlayer, Loadout, MatchSettings, Phase, ServerMessage } from '../shared/protocol.ts';
+import { BOT_NAMES, createBot } from './game/bots.ts';
+import type { BotBrain } from './game/bots.ts';
+import { Game, sanitizeLoadout } from './game/game.ts';
+
+/** The part of a WebSocket the room needs. */
+export interface Connection {
+  send(data: string): void;
+  close(code?: number, reason?: string): void;
+  readonly bufferedAmount: number;
+}
+
+interface Member {
+  id: number;
+  name: string;
+  color: string;
+  token: string;
+  loadout: Loadout;
+  bot: BotBrain | null;
+  connection: Connection | null;
+  /** Connected from the machine that runs the server. */
+  local: boolean;
+  disconnectedAt: number;
+  joinedAt: number;
+  ping: number;
+  needsWorld: boolean;
+  lastPingTs: number;
+}
+
+const BACKPRESSURE_LIMIT = 512 * 1024;
+
+const DEFAULT_ROUND_TIME = { ffa: 80, lms: 60 } as const;
+
+export const DEFAULT_SETTINGS: MatchSettings = {
+  mode: 'ffa', mapId: 'office', rounds: 3, winsNeeded: 3, roundTime: 80, bots: 0, botSkill: 'normal',
+};
+
+const int = (value: unknown, min: number, max: number, fallback: number): number =>
+  typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(min, Math.round(value))) : fallback;
+
+export function sanitizeName(raw: unknown): string {
+  // Strip control characters and invisible/bidirectional formatting characters.
+  const name = String(raw ?? '').replace(/[\p{Cc}\p{Cf}]/gu, '').replace(/\s+/g, ' ').trim();
+  return name.slice(0, 18) || 'Mitarbeiter';
+}
+
+/**
+ * Lobby, sessions and reconnects around the simulation. There is one room per
+ * server: whoever opens the address is in it.
+ */
+export class Room {
+  readonly members = new Map<number, Member>();
+  settings: MatchSettings = { ...DEFAULT_SETTINGS };
+  game: Game | null = null;
+  private nextId = 1;
+  private lobbyDirty = false;
+  private lobbyTimer = 0;
+  private readonly balance: Balance;
+  private readonly urls: string[];
+
+  constructor(balance: Balance, urls: string[] = []) {
+    this.balance = balance;
+    this.urls = urls;
+  }
+
+  private get phase(): Phase {
+    return this.game?.phase ?? 'lobby';
+  }
+
+  private now(): number {
+    return performance.now() / 1000;
+  }
+
+  hostId(): number {
+    const connected = [...this.members.values()].filter((m) => m.connection).sort((a, b) => a.joinedAt - b.joinedAt);
+    return (connected.find((m) => m.local) ?? connected[0])?.id ?? 0;
+  }
+
+  private send(member: Member, message: ServerMessage): void {
+    member.connection?.send(JSON.stringify(message));
+  }
+
+  /** Handles one raw message. Returns the member id bound to this connection. */
+  receive(connection: Connection, memberId: number, raw: string, local: boolean): number {
+    let msg: ClientMessage;
+    try {
+      msg = JSON.parse(raw) as ClientMessage;
+    } catch {
+      return memberId;
+    }
+    if (!msg || typeof msg !== 'object') return memberId;
+    if (msg.t === 'hello') return memberId || this.join(connection, msg, local);
+
+    const member = this.members.get(memberId);
+    if (!member || member.connection !== connection) return memberId;
+    const isHost = this.hostId() === member.id;
+
+    switch (msg.t) {
+      case 'in': {
+        const c = msg.c as Partial<InputCmd> | undefined;
+        if (!c || typeof c.seq !== 'number' || typeof c.buttons !== 'number') break;
+        this.game?.queueInput(member.id, {
+          seq: c.seq, buttons: c.buttons, yaw: Number(c.yaw), pitch: Number(c.pitch), slot: Number(c.slot), viewTime: Number(c.viewTime),
+        });
+        break;
+      }
+      case 'ping':
+        connection.send(JSON.stringify({ t: 'pong', ts: msg.ts, time: this.game?.time ?? 0 } satisfies ServerMessage));
+        // The client reports its measured round trip with the next ping.
+        if (typeof msg.rtt === 'number') member.ping = int(msg.rtt, 0, 999, 0);
+        break;
+      case 'loadout':
+        member.loadout = sanitizeLoadout(msg.loadout);
+        this.game?.setLoadout(member.id, member.loadout);
+        this.lobbyDirty = true;
+        break;
+      case 'settings':
+        if (isHost && !this.game) this.updateSettings(msg.settings ?? {});
+        break;
+      case 'start':
+        if (isHost && !this.game) this.startMatch();
+        break;
+      case 'abort':
+        if (isHost && this.game) this.endMatch();
+        break;
+      case 'kick': {
+        const other = this.members.get(msg.id);
+        if (isHost && other && other.id !== member.id && !other.bot) {
+          other.connection?.send(JSON.stringify({ t: 'error', message: 'Du wurdest vom Host entfernt.', fatal: true } satisfies ServerMessage));
+          other.connection?.close(4001, 'kicked');
+          this.remove(other.id);
+        }
+        break;
+      }
+    }
+    return memberId;
+  }
+
+  private join(connection: Connection, msg: Extract<ClientMessage, { t: 'hello' }>, local: boolean): number {
+    const fail = (message: string): number => {
+      connection.send(JSON.stringify({ t: 'error', message, fatal: true } satisfies ServerMessage));
+      connection.close(4000, 'rejected');
+      return 0;
+    };
+    if (msg.v !== PROTOCOL_VERSION) return fail('Version passt nicht. Bitte Seite neu laden.');
+
+    const token = typeof msg.token === 'string' ? msg.token.slice(0, 64) : '';
+    let member = token ? [...this.members.values()].find((m) => m.token === token && !m.connection && !m.bot) : undefined;
+
+    if (member) {
+      // Reconnect: same seat, same score.
+      member.connection = connection;
+      member.local = local;
+      member.needsWorld = true;
+      member.loadout = sanitizeLoadout(msg.loadout);
+      this.game?.setActive(member.id, true);
+      this.game?.setLoadout(member.id, member.loadout);
+    } else {
+      const humans = [...this.members.values()].filter((m) => !m.bot).length;
+      if (humans >= MAX_PLAYERS) return fail('Das Büro ist voll (maximal 12 Spieler).');
+      if (this.members.size >= MAX_PLAYERS) {
+        const bot = [...this.members.values()].reverse().find((m) => m.bot);
+        if (bot) this.remove(bot.id);
+      }
+      member = this.createMember(sanitizeName(msg.name), sanitizeLoadout(msg.loadout), null);
+      member.connection = connection;
+      member.local = local;
+      this.game?.addPlayer(member.id, member.name, member.loadout);
+    }
+
+    this.send(member, {
+      t: 'welcome', id: member.id, token: member.token, host: this.hostId() === member.id,
+      balance: this.balance, urls: this.urls, time: this.game?.time ?? 0,
+    });
+    this.broadcastLobby();
+    return member.id;
+  }
+
+  private createMember(name: string, loadout: Loadout, bot: BotBrain | null): Member {
+    const taken = new Set([...this.members.values()].map((m) => m.name.toLowerCase()));
+    let unique = name;
+    for (let i = 2; taken.has(unique.toLowerCase()); i++) unique = `${name.slice(0, 15)} ${i}`;
+    const used = new Set([...this.members.values()].map((m) => m.color));
+    const id = this.nextId++;
+    const member: Member = {
+      id, name: unique, color: PLAYER_COLORS.find((c) => !used.has(c)) ?? PLAYER_COLORS[id % PLAYER_COLORS.length]!,
+      token: randomBytes(16).toString('hex'), loadout, bot, connection: null, local: false,
+      disconnectedAt: 0, joinedAt: this.now() + id * 1e-6, ping: 0, needsWorld: true, lastPingTs: 0,
+    };
+    this.members.set(id, member);
+    return member;
+  }
+
+  disconnect(connection: Connection, memberId: number): void {
+    const member = this.members.get(memberId);
+    if (!member || member.connection !== connection) return;
+    member.connection = null;
+    member.disconnectedAt = this.now();
+    this.game?.setActive(member.id, false);
+    // In the lobby there is no score to protect, but keep the seat briefly for reloads.
+    this.broadcastLobby();
+  }
+
+  private remove(id: number): void {
+    this.game?.removePlayer(id);
+    this.members.delete(id);
+    this.lobbyDirty = true;
+  }
+
+  updateSettings(patch: Partial<MatchSettings>): void {
+    const s = this.settings;
+    // Each mode has its own sensible round length.
+    const roundTime = patch.mode && patch.mode !== s.mode && Object.hasOwn(DEFAULT_ROUND_TIME, patch.mode)
+      ? DEFAULT_ROUND_TIME[patch.mode]
+      : s.roundTime;
+    this.settings = {
+      mode: patch.mode === 'ffa' || patch.mode === 'lms' ? patch.mode : s.mode,
+      mapId: patch.mapId && Object.hasOwn(MAPS, patch.mapId) ? patch.mapId : s.mapId,
+      rounds: int(patch.rounds, 1, 10, s.rounds),
+      winsNeeded: int(patch.winsNeeded, 1, 10, s.winsNeeded),
+      roundTime: int(patch.roundTime, 30, 300, roundTime),
+      bots: int(patch.bots, 0, MAX_PLAYERS - 1, s.bots),
+      botSkill: patch.botSkill === 'easy' || patch.botSkill === 'normal' || patch.botSkill === 'hard' ? patch.botSkill : s.botSkill,
+    };
+    this.broadcastLobby();
+  }
+
+  startMatch(seed?: number): void {
+    // Forget people who left long ago before seating everyone.
+    for (const m of this.members.values()) if (!m.bot && !m.connection) this.members.delete(m.id);
+    const game = new Game(this.balance, { ...this.settings }, seed);
+    this.game = game;
+    for (const m of this.members.values()) game.addPlayer(m.id, m.name, m.loadout);
+
+    const free = MAX_PLAYERS - this.members.size;
+    for (let i = 0; i < Math.min(this.settings.bots, free); i++) {
+      const { brain, loadout } = createBot(game, this.settings.botSkill);
+      const member = this.createMember(BOT_NAMES[i % BOT_NAMES.length]!, loadout, brain);
+      game.addPlayer(member.id, member.name, loadout, brain);
+    }
+    game.start();
+    for (const m of this.members.values()) m.needsWorld = true;
+    this.broadcastLobby();
+  }
+
+  endMatch(): void {
+    this.game?.dispose();
+    this.game = null;
+    for (const m of [...this.members.values()]) {
+      if (m.bot || (!m.connection && this.now() - m.disconnectedAt > 5)) this.members.delete(m.id);
+    }
+    this.broadcastLobby();
+  }
+
+  private lobbyPlayers(): LobbyPlayer[] {
+    const host = this.hostId();
+    return [...this.members.values()].map((m) => {
+      const stats = this.game?.players.get(m.id)?.stats;
+      return {
+        id: m.id, name: m.name, color: m.color, bot: !!m.bot, host: m.id === host, connected: !!m.bot || !!m.connection,
+        loadout: m.loadout, score: stats?.score ?? 0, kos: stats?.kos ?? 0, deaths: stats?.deaths ?? 0,
+        wins: stats?.wins ?? 0, ping: m.ping,
+      };
+    });
+  }
+
+  broadcastLobby(): void {
+    this.lobbyDirty = false;
+    const message = JSON.stringify({
+      t: 'lobby', players: this.lobbyPlayers(), settings: this.settings, hostId: this.hostId(), phase: this.phase,
+    } satisfies ServerMessage);
+    for (const m of this.members.values()) m.connection?.send(message);
+  }
+
+  /** Advances the simulation by one tick and sends whatever is due. */
+  tick(): void {
+    const now = this.now();
+    for (const m of this.members.values()) {
+      if (!m.bot && !m.connection && now - m.disconnectedAt > (this.game ? this.balance.match.reconnectGrace : 10)) this.remove(m.id);
+    }
+
+    const game = this.game;
+    if (game) {
+      const phase = game.phase;
+      game.tick();
+      // Without any human left there is nobody to play for.
+      if (![...this.members.values()].some((m) => !m.bot)) {
+        this.endMatch();
+        return;
+      }
+      if (game.phase === 'lobby') {
+        this.endMatch();
+        return;
+      }
+      if (game.phase !== phase) this.lobbyDirty = true;
+      if (game.worldDirty) {
+        game.worldDirty = false;
+        for (const m of this.members.values()) m.needsWorld = true;
+      }
+      if (game.shouldSnapshot()) this.sendSnapshot(game);
+    }
+
+    if (++this.lobbyTimer >= 60) {
+      this.lobbyTimer = 0;
+      if (game) this.lobbyDirty = true;
+    }
+    if (this.lobbyDirty) this.broadcastLobby();
+  }
+
+  private sendSnapshot(game: Game): void {
+    const shared = game.collectSnapshot();
+    if (shared.events.some((e) => e.k === 'ko')) this.lobbyDirty = true;
+    for (const m of this.members.values()) {
+      if (!m.connection) continue;
+      // A client that cannot keep up skips frames and gets a full state afterwards.
+      if (m.connection.bufferedAmount > BACKPRESSURE_LIMIT) {
+        m.needsWorld = true;
+        continue;
+      }
+      if (m.needsWorld) {
+        m.needsWorld = false;
+        this.send(m, { t: 'world', ...game.worldState() });
+      }
+      const player = game.players.get(m.id);
+      this.send(m, {
+        t: 's', time: Math.round(game.time * 1000) / 1000, ack: player?.ack ?? 0,
+        self: player ? game.selfState(player) : null, ...shared,
+      });
+    }
+  }
+}

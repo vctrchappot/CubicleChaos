@@ -1,5 +1,210 @@
-<img src="assets/icon.svg" width="64" height="64" alt="">
-
 # Cubicle Chaos
 
-Created in [T3 Code](https://t3.codes).
+Ein physikbasiertes Slapstick-Multiplayer-Spiel in der Ich-Perspektive für das lokale Netzwerk.
+Zwei bis zwölf Kolleginnen und Kollegen jagen sich durch «Etage 42»: mit Faustwerfer, Taser,
+Laubbläser, Bananenschalen und allem, was nicht festgeschraubt ist.
+
+Keine Konten, keine Cloud, keine Installation für Mitspielende: Eine Person startet den Server,
+alle anderen öffnen eine Adresse im Browser.
+
+## Schnellstart
+
+Voraussetzung (nur auf dem Host-Rechner): [Node.js](https://nodejs.org) ab Version 20.
+
+```bash
+npm install      # einmalig, braucht Internet
+npm start        # baut das Spiel, startet den Server und öffnet den Browser
+```
+
+Alternativ per Doppelklick: `start.cmd` (Windows) oder `./start.sh` (macOS/Linux).
+
+Der Server zeigt zwei Adressen:
+
+```
+Du (Host):   http://localhost:3000
+Freunde:     http://192.168.1.23:3000
+```
+
+1. Du öffnest die erste Adresse, gibst deinen Namen ein.
+2. Alle anderen im selben LAN/WLAN öffnen die zweite.
+3. In der Lobby wählt jede Person zwei Gadgets. Du stellst Modus und Bots ein und startest.
+
+Nach `npm install` läuft alles ohne Internet.
+
+### Optionen
+
+| Aufruf | Wirkung |
+| --- | --- |
+| `npm run serve` | startet den bereits gebauten Server ohne neu zu bauen |
+| `node dist/server.mjs --port 8080` | anderer Port (auch Umgebungsvariable `PORT`) |
+| `node dist/server.mjs --no-open` | Browser nicht automatisch öffnen |
+| `node dist/server.mjs --balance datei.json` | eigene Balance-Datei |
+
+Ist der Port belegt, nimmt der Server den nächsten freien.
+
+Der Ordner `dist/` ist nach `npm run build` eigenständig: Er lässt sich auf einen anderen Rechner
+kopieren und dort mit `node server.mjs` starten, ohne `npm install`.
+
+### Wenn die anderen nicht draufkommen
+
+- Windows fragt beim ersten Start nach der Firewall: **Private Netzwerke** erlauben.
+- Auf Firmenrechnern kann die Firewall eingehende Verbindungen zentral sperren. Dann braucht es
+  eine Freigabe durch die IT oder einen anderen Host-Rechner.
+- Gäste-WLANs trennen Geräte oft voneinander («Client Isolation»).
+- Alle müssen im selben Netz sein. Zeigt der Server mehrere Adressen (z. B. VPN), die anderen
+  ausprobieren.
+
+Der Server ist für vertrauenswürdige lokale Netze gedacht: Wer die Adresse erreicht, kann
+beitreten. Nicht ins Internet freigeben.
+
+## Spielen
+
+### Steuerung
+
+| Taste | Aktion |
+| --- | --- |
+| `W A S D` / Pfeiltasten | Laufen |
+| `Shift` | Sprinten |
+| `Leertaste` | Springen; als Ragdoll hämmern, um schneller aufzustehen |
+| `C` / `Ctrl` | Ducken, aus dem Sprint heraus rutschen |
+| Linke Maustaste | Gadget benutzen; Gegenstand in der Hand aufladen und werfen |
+| Rechte Maustaste / `F` | Schubsen |
+| `E` | Gegenstand greifen oder fallen lassen |
+| `1`, `2`, `Q`, Mausrad | Gadget wechseln |
+| `Tab` | Punktestand |
+| `Esc` | Menü |
+
+`C` ist zum Ducken empfohlen: `Ctrl + W` schliesst in manchen Browsern den Tab.
+
+### Nerven statt Lebenspunkte
+
+Treffer kosten Nerven. Je weniger du hast, desto weiter fliegst du. Wer keine Nerven mehr hat,
+ist raus; wer aus dem Fenster, in den Liftschacht oder von der Dachterrasse fliegt, sofort.
+Kaffeetassen geben Nerven zurück.
+
+Gegen Dauerbetäubung: Ragdolls sind zeitlich begrenzt, nach dem Aufstehen ist man kurz geschützt
+(kein neues Ragdoll, weniger Rückstoss), und frisch am Platz ist man kurz unverwundbar, bis man
+selbst angreift.
+
+### Gadgets (zwei pro Person)
+
+| Gadget | Kann | Gegenmittel / Nachteil |
+| --- | --- | --- |
+| Faustwerfer | schleudert Leute durch den Raum | sichtbares Projektil: ausweichen oder wegpusten |
+| Taser | katapultiert an die Decke | kurze Reichweite, hörbares Aufladen, lange Abklingzeit |
+| Laubbläser | pustet Leute, Möbel und Projektile weg, lässt dich kurz schweben | kein Schaden, überhitzt |
+| Feuerlöscher | Stoss nach vorn, Rückstoss für Raketensprünge | drei Ladungen, kurze Reichweite |
+| Bananenschale | lässt Rennende ausrutschen | drüberspringen oder geduckt schleichen |
+| Sprungkissen | Abkürzung, Falle, Katapult | gut sichtbar, nur eines |
+| Pümpel-Harpune | zieht dich an Wände oder andere zu dir | muss genau treffen |
+| Gravi-Sauger | greift Möbel aus der Distanz und feuert sie ab | ohne Gegenstand wirkungslos |
+
+Dazu immer die Hände: greifen, werfen, schubsen. Gewicht und Tempo eines Gegenstands bestimmen die
+Wirkung. Gasflaschen explodieren, der Wasserspender hinterlässt eine rutschige Pfütze, Glas bricht.
+
+### Modi
+
+- **Free for All:** mehrere Runden auf Zeit. Rauswurf 1 Punkt, Ring-out 2, Eigentor −1.
+- **Last Man Standing:** ein Leben pro Runde. Läuft die Zeit ab, ertönt der Feueralarm: Nerven
+  sinken, Rückstoss steigt. Es gewinnt, wer zuerst die eingestellten Rundensiege hat
+  (höchstens doppelt so viele Runden, danach zählen die Punkte).
+
+Bots (drei Stärken) füllen leere Plätze oder dienen zum Üben allein.
+
+### Lobby und Verbindung
+
+Host ist, wer auf dem Server-Rechner spielt (sonst die Person, die am längsten verbunden ist).
+Wer die Seite neu lädt oder kurz die Verbindung verliert, bekommt innerhalb von 90 Sekunden
+seinen Platz samt Punktestand zurück. Nachzügler steigen ins laufende Match ein.
+
+## Balancing
+
+Alle Werte (Bewegung, Kampf, Gadgets, Möbel, Rundenregeln) stehen in
+[`config/balance.json`](config/balance.json). Ändern, Server neu starten, fertig. Unbekannte
+Schlüssel oder falsche Typen werden beim Start gemeldet und ignoriert.
+
+## Architektur
+
+```
+src/shared/    von Client und Server genutzt
+  movement.ts    deterministische Spielerbewegung (Vorhersage = Serverrechnung)
+  world.ts       statische Kollision (Boxen, Glas) und Raycasts
+  protocol.ts    alle Netzwerknachrichten
+  content.ts     Namen, Farben und Kollisionsformen von Gadgets und Gegenständen
+  maps/          Arenen als Daten
+src/server/    autoritative Simulation
+  server.ts      HTTP (statische Dateien) und WebSocket
+  room.ts        Lobby, Host, Reconnect, Bots
+  game/          Physik (Rapier), Kampf, Hände, Gegenstände, gadgets/, modes/, Bots
+src/client/    Darstellung und Eingabe (Three.js)
+  session.ts     Spielschleife, Vorhersage, Ereignisse
+  replica.ts     Abgleich mit dem Server und Interpolation
+  render/        Level, Figuren, Modelle, Effekte, Waffenansicht
+config/        balance.json
+assets/        Icon und models.bin (importierte Modelle)
+tools/         Asset-Import
+tests/         Simulation, Vorhersage, Netzwerk
+```
+
+**Netzwerk.** Der Server rechnet mit 60 Hz und sendet 30 Schnappschüsse pro Sekunde (JSON über
+WebSocket; Gegenstände nur, wenn sie sich ändern). Der Client schickt ausschliesslich Eingaben.
+
+- Die eigene Figur wird sofort lokal bewegt und mit dem Server abgeglichen.
+- Andere Figuren und Gegenstände werden leicht verzögert (85 ms) interpoliert.
+- Treffer werden mit der Welt geprüft, die der Schütze gesehen hat (Lag-Kompensation, max. 300 ms).
+
+**Physik.** Möbel und Ragdoll-Körper simuliert nur der Server (Rapier). Die schlackernden Glieder
+sind reine Darstellung im Browser und beeinflussen das Spiel nicht. Spielerbewegung ist ein eigener,
+kleiner Controller in `shared/movement.ts`, damit Client und Server exakt gleich rechnen.
+
+## Erweitern
+
+**Neues Gadget**
+
+1. ID, Name und Beschreibung in `src/shared/content.ts`.
+2. Werte unter `gadgets` in `config/balance.json`.
+3. Verhalten in `src/server/game/gadgets/<name>.ts` (Interface `GadgetBehaviour`) und in
+   `gadgets/index.ts` registrieren.
+4. Modell in `src/client/render/models.ts` (`gadgetModel`), bei Bedarf Effekt und Ton in
+   `session.ts` und `audio.ts`.
+
+**Neue Map:** Datei in `src/shared/maps/` mit dem `MapBuilder` anlegen (Boxen, Glas, Möbel, Spawns,
+Sprungkissen, Kaffee, Wegpunkte für Bots) und in `maps/index.ts` eintragen. `m.furniture(…)` setzt
+eine Kollisionsbox, die als Möbelmodell gezeichnet wird, `m.model(…)` reine Deko. Zur Auswahl in der
+Lobby braucht es zusätzlich ein Bedienelement; bisher gibt es nur eine Arena.
+
+**Neuer Modus:** `GameMode` in `src/server/game/modes/` implementieren, in `modes/index.ts`
+registrieren, `ModeId` in `protocol.ts` ergänzen, in `Room.updateSettings` zulassen und in der Lobby
+(`index.html`, `ui.ts`) anbieten.
+
+**Neuer Gegenstand:** Typ und Kollisionsform in `content.ts`, Masse unter `props` in
+`balance.json`, Modell in `models.ts`.
+
+## Entwicklung
+
+```bash
+npm run dev         # baut bei Änderungen neu und startet den Server neu
+npm run typecheck
+npm test            # Gadgets, Umgebung, ganze Bot-Matches, Vorhersage unter Latenz, Netzwerk
+```
+
+## Assets
+
+Möbel, Büroartikel und die Körper der Gadgets stammen aus zwei Paketen («Office Pack» und
+«Ultimate Guns Pack»). Figuren, Arena, übrige Modelle, Effekte und Töne entstehen im Code.
+Die Waffenmodelle dienen nur als bunt lackierte Spielzeugkörper mit eigenen Aufsätzen; es gibt
+weder Patronen noch Gewalt.
+
+`tools/import-assets.mjs` wandelt die ausgewählten Modelle in `assets/models.bin` um (Dreiecke mit
+Vertexfarben, passend skaliert). Das Spiel braucht nur diese Datei. Neu erzeugen, nachdem die
+Auswahl im Skript geändert wurde:
+
+```bash
+node tools/import-assets.mjs <entpacktes Office Pack> <entpacktes Ultimate Guns Pack>
+```
+
+**Lizenzen prüfen:** Den beiden Archiven lagen keine Lizenz- oder Quellenangaben bei. Vor einer
+Veröffentlichung oder Weitergabe müssen Herkunft und Bedingungen (allenfalls Namensnennung) geklärt
+werden.
+
+Schrift: [Inter](https://rsms.me/inter/) (SIL Open Font License), lokal mitgeliefert.

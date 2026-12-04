@@ -1,0 +1,277 @@
+import type { GadgetId } from '../../shared/content.ts';
+import { GADGET_IDS } from '../../shared/content.ts';
+import { clamp, dist, lerpAngle, v3, yawTowards } from '../../shared/math.ts';
+import type { V3 } from '../../shared/math.ts';
+import { Button } from '../../shared/movement.ts';
+import type { InputCmd, Loadout, MatchSettings } from '../../shared/protocol.ts';
+import type { Game } from './game.ts';
+import { findPath, hasFloor, navGraph, walkable } from './nav.ts';
+import { hasLineOfSight, playerCenter, playerEye, playerVelocity, targetable } from './queries.ts';
+import type { Player } from './types.ts';
+
+interface Skill {
+  /** Seconds before reacting to a newly seen target. */
+  reaction: number;
+  aimError: number;
+  turnRate: number;
+  aggression: number;
+}
+
+const SKILLS: Record<MatchSettings['botSkill'], Skill> = {
+  easy: { reaction: 0.7, aimError: 0.14, turnRate: 4, aggression: 0.35 },
+  normal: { reaction: 0.4, aimError: 0.07, turnRate: 7, aggression: 0.6 },
+  hard: { reaction: 0.22, aimError: 0.03, turnRate: 11, aggression: 0.9 },
+};
+
+export const BOT_NAMES = [
+  'Praktikant Pesche', 'HR-Heidi', 'Chef Chregu', 'IT-Ivo', 'Buchhalter Beni', 'Marketing-Mia',
+  'Scrum-Sven', 'Empfang-Elif', 'Controller Köbi', 'Design-Dana', 'Support-Sämi',
+];
+
+export interface BotBrain {
+  skill: Skill;
+  yaw: number;
+  pitch: number;
+  target: number;
+  seenFor: number;
+  path: V3[];
+  repath: number;
+  slot: number;
+  noise: V3;
+  noiseTimer: number;
+  strafe: number;
+  strafeTimer: number;
+  fireHeld: number;
+  triggerCooldown: number;
+  stuck: number;
+  last: V3;
+  seq: number;
+}
+
+export function createBot(game: { random: () => number }, skill: MatchSettings['botSkill']): { brain: BotBrain; loadout: Loadout } {
+  const r = game.random;
+  const first = GADGET_IDS[Math.floor(r() * GADGET_IDS.length)]!;
+  // Every bot gets at least one direct attack.
+  const attacks: GadgetId[] = ['boxer', 'taser', 'extinguisher', 'plunger'];
+  const others = attacks.filter((g) => g !== first);
+  const second = others[Math.floor(r() * others.length)]!;
+  return {
+    loadout: [first, second],
+    brain: {
+      skill: SKILLS[skill], yaw: 0, pitch: 0, target: 0, seenFor: 0, path: [], repath: 0, slot: 0,
+      noise: v3(), noiseTimer: 0, strafe: 1, strafeTimer: 0, fireHeld: 0, triggerCooldown: 0, stuck: 0, last: v3(), seq: 0,
+    },
+  };
+}
+
+const RANGES: Record<GadgetId, [number, number]> = {
+  boxer: [0, 11], taser: [0, 7.5], blower: [0, 7], extinguisher: [0, 5], banana: [2.5, 9], pad: [0, 5], plunger: [4, 15], gravity: [3, 14],
+};
+
+function chooseTarget(game: Game, p: Player): Player | null {
+  let best: Player | null = null;
+  let bestScore = Infinity;
+  const eye = playerEye(p);
+  for (const o of game.players.values()) {
+    if (o === p || !targetable(o)) continue;
+    const c = playerCenter(o);
+    const score = dist(eye, c) + (hasLineOfSight(game, eye, c) ? 0 : 14) + (o.protection > 0 ? 10 : 0) - (o.id === p.bot!.target ? 3 : 0);
+    if (score < bestScore) {
+      best = o;
+      bestScore = score;
+    }
+  }
+  return best;
+}
+
+function nearbyProp(game: Game, p: Player, range: number): V3 | null {
+  const eye = playerEye(p);
+  let best: V3 | null = null;
+  let bestD = range;
+  for (const prop of game.props.values()) {
+    if (prop.gone > 0 || prop.held || prop.mass > game.balance.gadgets.gravity.maxMass) continue;
+    const c = prop.body.translation();
+    const d = dist(eye, c);
+    if (d < bestD && d > 1 && hasLineOfSight(game, eye, c)) {
+      best = { ...c };
+      bestD = d;
+    }
+  }
+  return best;
+}
+
+/** Produces one input per tick, exactly like a human client would. */
+export function think(game: Game, p: Player, bot: BotBrain, dt: number): InputCmd {
+  const r = game.random;
+  let buttons = 0;
+  bot.seq++;
+  bot.triggerCooldown -= dt;
+  bot.strafeTimer -= dt;
+  bot.noiseTimer -= dt;
+  bot.repath -= dt;
+  const command = (): InputCmd => ({ seq: bot.seq, buttons, yaw: bot.yaw, pitch: bot.pitch, slot: bot.slot, viewTime: game.time - 0.05 });
+
+  if (!p.alive) return command();
+  if (p.ragdoll) {
+    if (r() < 0.05) buttons |= Button.Jump;
+    return command();
+  }
+
+  const target = chooseTarget(game, p);
+  const eye = playerEye(p);
+  const pos = v3(p.move.x, p.move.y, p.move.z);
+  if (!target) return command();
+  if (target.id !== bot.target) {
+    bot.target = target.id;
+    bot.seenFor = 0;
+    bot.repath = 0;
+  }
+  const targetPoint = playerCenter(target);
+  const distance = dist(eye, targetPoint);
+  const visible = hasLineOfSight(game, eye, targetPoint);
+  bot.seenFor = visible ? bot.seenFor + dt : 0;
+
+  if (bot.noiseTimer <= 0) {
+    bot.noiseTimer = 0.35 + r() * 0.4;
+    bot.noise = v3((r() - 0.5) * 2, (r() - 0.5) * 2, (r() - 0.5) * 2);
+  }
+  if (bot.strafeTimer <= 0) {
+    bot.strafeTimer = 0.4 + r() * 1.1;
+    bot.strafe = r() < 0.5 ? -1 : 1;
+  }
+
+  // Pick the gadget that suits the distance and is ready.
+  const usable = (slot: number): boolean => {
+    const g = p.gadgets[slot]!;
+    const [min, max] = RANGES[g.id];
+    return g.cd <= 0 && g.charges > 0 && g.locked <= 0 && distance >= min && distance <= max;
+  };
+  if (p.carry === 0 && bot.fireHeld <= 0 && !usable(bot.slot) && usable(1 - bot.slot)) bot.slot = 1 - bot.slot;
+  const gadget = p.gadgets[bot.slot]!.id;
+
+  // Aim, with lead for projectiles and some human error.
+  let aim = targetPoint;
+  let fetching = false;
+  if (gadget === 'gravity' && !p.carry && p.gadgets[bot.slot]!.cd <= 0) {
+    const prop = nearbyProp(game, p, 12);
+    if (prop) {
+      aim = prop;
+      fetching = true;
+    }
+  }
+  if (!fetching) {
+    const speed = gadget === 'boxer' ? game.balance.gadgets.boxer.projectileSpeed
+      : gadget === 'plunger' ? game.balance.gadgets.plunger.projectileSpeed : p.carry ? 22 : 0;
+    const v = playerVelocity(target);
+    const lead = speed ? distance / speed : 0;
+    aim = v3(targetPoint.x + v.x * lead, targetPoint.y + (target.ragdoll ? v.y * lead * 0.5 : 0), targetPoint.z + v.z * lead);
+    if (gadget === 'banana' || gadget === 'pad') aim = v3(aim.x, target.move.y + (gadget === 'banana' ? 0.8 : 0), aim.z);
+    if (gadget === 'gravity' && p.carry) aim.y += distance * 0.03;
+  }
+  const error = bot.skill.aimError * (fetching ? 0.2 : 1);
+  const wantYaw = yawTowards(eye, aim) + bot.noise.x * error;
+  const wantPitch = clamp(Math.atan2(aim.y - eye.y, Math.hypot(aim.x - eye.x, aim.z - eye.z)) + bot.noise.y * error, -1.5, 1.5);
+
+  // Navigate: straight when the way is clear, otherwise along waypoints.
+  const direct = visible && walkable(game.world, pos, v3(target.move.x, target.move.y, target.move.z));
+  let goal = v3(target.move.x, target.move.y, target.move.z);
+  if (!direct) {
+    if (bot.repath <= 0) {
+      bot.repath = 1 + r() * 0.5;
+      bot.path = findPath(navGraph(game.map, game.world), pos, goal);
+    }
+    while (bot.path.length > 1 && Math.hypot(bot.path[0]!.x - pos.x, bot.path[0]!.z - pos.z) < 0.8 && Math.abs(bot.path[0]!.y - pos.y) < 1.3) bot.path.shift();
+    goal = bot.path[0] ?? goal;
+  } else {
+    bot.path = [];
+  }
+
+  const engaging = visible && distance < 16 && bot.seenFor > bot.skill.reaction;
+  const lookYaw = visible && distance < 18 ? wantYaw : yawTowards(pos, goal);
+  const turn = clamp(bot.skill.turnRate * dt, 0, 1);
+  bot.yaw = lerpAngle(bot.yaw, lookYaw, turn);
+  bot.pitch += ((visible ? wantPitch : 0) - bot.pitch) * turn;
+
+  // Movement relative to the world, converted to keys relative to the view.
+  const toGoal = { x: goal.x - pos.x, z: goal.z - pos.z };
+  const gl = Math.hypot(toGoal.x, toGoal.z) || 1;
+  let mx = toGoal.x / gl;
+  let mz = toGoal.z / gl;
+  const preferred = gadget === 'blower' || gadget === 'extinguisher' ? 2.5 : gadget === 'taser' ? 4 : 5.5;
+  if (direct && distance < preferred + 1) {
+    const back = distance < preferred - 1.5 ? -0.6 : 0.15;
+    const side = bot.strafe * 0.9;
+    const nx = mx * back - mz * side;
+    const nz = mz * back + mx * side;
+    mx = nx;
+    mz = nz;
+  }
+  // Do not walk off ledges or into the shaft.
+  const ahead = 1.1;
+  if (p.move.ground && !hasFloor(game.world, pos.x + mx * ahead, pos.y, pos.z + mz * ahead)) {
+    bot.strafe *= -1;
+    const ok = [[-mz, mx], [mz, -mx], [-mx, -mz]].find(([x, z]) => hasFloor(game.world, pos.x + x! * ahead, pos.y, pos.z + z! * ahead));
+    mx = ok?.[0] ?? 0;
+    mz = ok?.[1] ?? 0;
+  }
+  const sin = Math.sin(bot.yaw);
+  const cos = Math.cos(bot.yaw);
+  const forward = -sin * mx - cos * mz;
+  const side = cos * mx - sin * mz;
+  if (forward > 0.35) buttons |= Button.Forward;
+  if (forward < -0.35) buttons |= Button.Back;
+  if (side > 0.35) buttons |= Button.Right;
+  if (side < -0.35) buttons |= Button.Left;
+  if (distance > 9 && bot.skill.aggression > 0.5) buttons |= Button.Sprint;
+
+  // Unstick: jump and recompute.
+  const moved = Math.hypot(pos.x - bot.last.x, pos.z - bot.last.z);
+  bot.last = pos;
+  bot.stuck = buttons & 15 && moved < 0.02 ? bot.stuck + dt : 0;
+  if (bot.stuck > 0.4) {
+    buttons |= Button.Jump;
+    if (bot.stuck > 1.4) {
+      bot.stuck = 0;
+      bot.repath = 0;
+      bot.strafe *= -1;
+    }
+  }
+  if (engaging && r() < 0.008) buttons |= Button.Jump;
+
+  // Attack.
+  const aimed = Math.abs(lerpAngle(bot.yaw, wantYaw, 1) - bot.yaw) < 0.16 && Math.abs(bot.pitch - wantPitch) < 0.2;
+  const onTarget = aimed || Math.abs(Math.sin((bot.yaw - wantYaw) / 2)) < 0.09;
+  if (p.carry && p.carryMode === 'hands') {
+    // Hands: charge a bit, then release.
+    if (bot.fireHeld > 0) {
+      bot.fireHeld -= dt;
+      if (bot.fireHeld > 0) buttons |= Button.Fire;
+    } else if (engaging && onTarget && bot.triggerCooldown <= 0) {
+      bot.fireHeld = 0.25 + r() * 0.35;
+      bot.triggerCooldown = 1;
+      buttons |= Button.Fire;
+    }
+    return command();
+  }
+  if (bot.fireHeld > 0) {
+    bot.fireHeld -= dt;
+    buttons |= Button.Fire;
+    return command();
+  }
+  if (engaging && distance < game.balance.hands.shoveRange && p.shoveCd <= 0 && r() < 0.08) buttons |= Button.Shove;
+  if (fetching) {
+    if (onTarget && bot.triggerCooldown <= 0) {
+      buttons |= Button.Fire;
+      bot.triggerCooldown = 0.7;
+    }
+  } else if (engaging && onTarget && bot.triggerCooldown <= 0 && usable(bot.slot) && target.protection <= 0) {
+    if (gadget !== 'gravity' || p.carry) {
+      buttons |= Button.Fire;
+      bot.triggerCooldown = 0.25 + (1 - bot.skill.aggression) * 1.2 + r() * 0.4;
+      if (gadget === 'blower') bot.fireHeld = 0.6 + r() * 0.8;
+    }
+  } else if (!p.carry && visible && distance < 8 && r() < 0.01) {
+    buttons |= Button.Use;
+  }
+  return command();
+}
