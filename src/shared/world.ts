@@ -10,6 +10,8 @@ export interface Box {
   z1: number;
   /** Set for breakable glass panes. */
   glass?: number;
+  /** A pane that never shatters: hull windows and airlock doors. */
+  armored?: boolean;
 }
 
 export interface RayHit {

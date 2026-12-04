@@ -113,7 +113,7 @@ function moveAxis(s: MoveState, env: MoveEnv, axis: 'x' | 'y' | 'z', delta: numb
   const speed = Math.abs(axis === 'x' ? s.vx : axis === 'y' ? s.vy : s.vz);
   let blocked = false;
   for (const b of hits) {
-    if (b.glass !== undefined && speed >= breakSpeed) {
+    if (b.glass !== undefined && !b.armored && speed >= breakSpeed) {
       if (!glass.includes(b.glass)) glass.push(b.glass);
       continue;
     }

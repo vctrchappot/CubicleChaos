@@ -60,14 +60,15 @@ export class Session {
   private readonly camera = new THREE.PerspectiveCamera(68, 1, 0.05, 700);
   private readonly sun: THREE.DirectionalLight;
   private readonly fill: THREE.HemisphereLight;
-  private readonly flashlight = new THREE.SpotLight('#fff3d0', 0, 26, 0.55, 0.45, 1);
+  private readonly flashlight = new THREE.SpotLight('#fff3d0', 0, 28, 0.6, 0.6, 0.8);
   private dark = false;
   private lastSecond = 0;
+  private airlockStage = '';
   private readonly effects: Effects;
   private readonly viewModel = new ViewModel();
   private level: Level;
   private replica = new Replica(DEFAULT_BALANCE);
-  private readonly characters = new Map<number, { model: Character; key: string }>();
+  private readonly characters = new Map<number, { model: Character; key: string; laugh?: number }>();
   private readonly props = new Map<number, THREE.Group>();
   private readonly items = new Map<number, { model: THREE.Group; kind: string; line?: THREE.Line }>();
 
@@ -167,6 +168,7 @@ export class Session {
     this.ui.mug = null;
     this.ui.zone = null;
     this.ui.bomb = null;
+    this.ui.airlock = '';
     this.ui.marker(null);
   }
 
@@ -195,6 +197,7 @@ export class Session {
           this.level.dispose();
           this.replica.applyWorld(msg);
           this.level = new Level(this.scene, this.replica.map);
+          this.applySky();
         } else {
           this.replica.applyWorld(msg);
         }
@@ -389,6 +392,12 @@ export class Session {
         if (this.prefs.voice) this.audio.say(spoken);
         break;
       }
+      case 'door': {
+        this.level.setBroken(this.replica.world.broken);
+        const door = this.replica.map.airlocks?.[e.id];
+        if (door) this.audio.play('door', door);
+        break;
+      }
       case 'swap': {
         for (const at of [e.a, e.b]) {
           this.effects.burst({ x: at.x, y: at.y + 1, z: at.z }, { count: 34, colors: ['#e93d82', '#ffffff', '#d6b3f2'], speed: 4, size: 0.1, life: 0.6, gravity: -2 });
@@ -529,6 +538,7 @@ export class Session {
       this.level.update(this.time, snap.coffee, snap.boxes);
       this.setDark(snap.match.event === 'blackout');
       this.countDown(snap);
+      this.updateAirlock(snap);
     } else {
       this.setDark(false);
       this.orbitCamera();
@@ -596,11 +606,28 @@ export class Session {
     this.dark = dark;
     this.fill.intensity = dark ? 0.32 : 1.95;
     this.sun.intensity = dark ? 0.08 : 1.55;
-    this.flashlight.intensity = dark ? 38 : 0;
-    const sky = dark ? '#141c34' : '#cfe6f1';
+    this.flashlight.intensity = dark ? 14 : 0;
+    this.applySky();
+    this.level.setDark(dark);
+  }
+
+  private applySky(): void {
+    const sky = this.dark ? (this.level.sky === '#cfe6f1' ? '#141c34' : '#04060f') : this.level.sky;
     (this.scene.background as THREE.Color).set(sky);
     this.scene.fog!.color.set(sky);
-    this.level.setDark(dark);
+  }
+
+  /** Siren, flashing lamp and warning text of a door about to open. */
+  private updateAirlock(snap: Snapshot): void {
+    const lock = snap.airlock;
+    const stage = lock ? `${lock.i} ${lock.open}` : '';
+    this.level.setAlarm(lock?.i ?? -1);
+    if (lock && stage !== this.airlockStage) {
+      this.audio.play(lock.open ? 'suck' : 'siren');
+    }
+    const name = lock ? this.replica.map.airlocks?.[lock.i]?.name.toUpperCase() ?? '' : '';
+    this.ui.airlock = !lock ? '' : lock.open ? 'FESTHALTEN!' : `⚠ SCHLEUSE ${name} ⚠`;
+    this.airlockStage = stage;
   }
 
   /** The last five seconds of a round tick audibly. */
@@ -807,6 +834,10 @@ export class Session {
         emote: view.snap.e, bigHead: snap.match.event === 'bigheads',
       };
       entry.model.update(pose, dt, this.time, this.replica.world);
+      // Laughing at somebody is only fun if they can read it.
+      const laugh = pose.emote === 2 ? Math.floor(this.time / 0.65) : 0;
+      if (laugh && laugh !== entry.laugh) this.effects.word('HAHA!', { x: view.x + (laugh % 2 ? 0.45 : -0.45), y: view.y + 2.1, z: view.z }, '#ff7ac6', 0.8);
+      entry.laugh = laugh;
       // Right in front of the camera a name tag would fill the screen.
       const eye = this.camera.position;
       entry.model.setNameVisible(!own && Math.hypot(view.x - eye.x, view.y + 1 - eye.y, view.z - eye.z) > 2.6);

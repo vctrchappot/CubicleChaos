@@ -213,6 +213,15 @@
     "blastKnockback": 15,
     "blastDamage": 25
   },
+  "airlock": {
+    "firstDelay": 9,
+    "interval": 15,
+    "warn": 2.6,
+    "open": 3.8,
+    "reach": 11,
+    "pull": 31,
+    "propPull": 24
+  },
   "events": {
     "lowGravityScale": 0.45,
     "turboSpeed": 1.3,

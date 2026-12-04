@@ -192,8 +192,77 @@ function rackLights(boxes: readonly MapBox[]): THREE.InstancedMesh {
   return mesh;
 }
 
+/** The glowing column in the middle of the space station. */
+function reactor(d: Decoration): THREE.Group {
+  const h = d.h!;
+  const core = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, h - 1.2, 20), new THREE.MeshBasicMaterial({ color: '#7ff5ff' }));
+  core.position.y = h / 2;
+  const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.88, 0.88, h - 1.2, 20, 1, true), new THREE.MeshLambertMaterial({ color: '#aeefff', transparent: true, opacity: 0.22, depthWrite: false }));
+  glass.position.y = h / 2;
+  const parts: THREE.Object3D[] = [cylinder(1.25, 1.35, 0.6, '#59678a', 0, 0.7, 0), cylinder(1.3, 1.2, 0.6, '#59678a', 0, h - 0.3, 0)];
+  for (let y = 1.6; y < h - 0.8; y += 1.1) {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.93, 0.07, 8, 24), mat('#33405e'));
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = y;
+    parts.push(ring);
+  }
+  for (let i = 0; i < 4; i++) {
+    const angle = (i * Math.PI) / 2 + Math.PI / 4;
+    parts.push(box(0.14, h - 1, 0.14, '#33405e', Math.cos(angle) * 0.95, h / 2, Math.sin(angle) * 0.95));
+  }
+  const g = group(core, glass, bake(group(...parts)));
+  g.position.set(d.x, d.y, d.z);
+  return g;
+}
+
+/** Stars all around and a planet beyond the big window. */
+function space(): THREE.Group {
+  const random = makeRandom(71);
+  const stars = (count: number, size: number, color: string) => {
+    const positions = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      const y = random() * 2 - 1;
+      const angle = random() * Math.PI * 2;
+      const flat = Math.sqrt(1 - y * y);
+      positions.set([Math.cos(angle) * flat * 190, y * 190, Math.sin(angle) * flat * 190], i * 3);
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    return new THREE.Points(geometry, new THREE.PointsMaterial({ color, size, sizeAttenuation: false, fog: false }));
+  };
+  const planet = new THREE.Mesh(new THREE.IcosahedronGeometry(46, 4), new THREE.MeshLambertMaterial({ color: '#3f86d8', emissive: '#0d2246', fog: false }));
+  planet.position.set(-130, -38, 24);
+  // A few continents as lumps that just poke through.
+  for (let i = 0; i < 14; i++) {
+    const land = new THREE.Mesh(new THREE.IcosahedronGeometry(7 + random() * 9, 1), new THREE.MeshLambertMaterial({ color: '#4fae63', emissive: '#12301a', fog: false, flatShading: true }));
+    const direction = new THREE.Vector3(0.3 + random(), random() * 1.6 - 0.8, random() * 1.8 - 0.9).normalize();
+    land.position.copy(direction).multiplyScalar(46 - land.geometry.parameters.radius * 0.82);
+    planet.add(land);
+  }
+  const moon = new THREE.Mesh(new THREE.IcosahedronGeometry(9, 2), new THREE.MeshLambertMaterial({ color: '#c9c6bd', emissive: '#222018', fog: false, flatShading: true }));
+  moon.position.set(60, 55, -130);
+  // Outer hull plating, seen through the windows and doors.
+  const hull = [box(52, 0.8, 34, '#6d7a99', 0, -1.2, 0), box(0.5, 0.5, 40, '#8b96b0', 25, 5, 0), box(60, 0.5, 0.5, '#8b96b0', 0, 5, -18)];
+  return group(stars(1400, 1.6, '#cfd8ff'), stars(220, 3, '#ffffff'), planet, moon, bake(group(...hull)));
+}
+
+interface Door {
+  pane: number;
+  leaves: THREE.Object3D[];
+  lamp: THREE.MeshBasicMaterial;
+  width: number;
+  /** 0 closed, 1 fully slid open. */
+  open: number;
+  wantOpen: boolean;
+}
+
 export class Level {
   readonly root = new THREE.Group();
+  /** Colour behind everything. */
+  readonly sky: string;
+  private readonly doors: Door[] = [];
+  private alarm = -1;
+  private lastTime = 0;
   private readonly panes: THREE.Mesh[] = [];
   private readonly coffee: THREE.Group[] = [];
   private readonly mystery: THREE.Group[] = [];
@@ -201,6 +270,7 @@ export class Level {
 
   constructor(scene: THREE.Scene, map: GameMap) {
     scene.add(this.root);
+    this.sky = map.decorations.some((d) => d.kind === 'space') ? '#0a0e22' : '#cfe6f1';
     const solid = solidLookup(map.boxes);
     const surfaces = new Map<Material, ReturnType<typeof surface>>();
     const byMaterial = new Map<Material, THREE.BufferGeometry[]>();
@@ -227,10 +297,15 @@ export class Level {
     this.root.add(rackLights(map.boxes));
 
     const glass = new THREE.MeshLambertMaterial({ color: '#bfe9ff', transparent: true, opacity: 0.2, depthWrite: false, side: THREE.DoubleSide });
+    const hullGlass = new THREE.MeshLambertMaterial({ color: '#5fd8ff', transparent: true, opacity: 0.05, depthWrite: false, side: THREE.DoubleSide });
     const frame = new THREE.MeshLambertMaterial({ color: '#b4bcc9', flatShading: true });
+    const doorPanes = new Set(map.airlocks?.map((a) => a.pane));
+    for (const airlock of map.airlocks ?? []) this.addDoor(airlock);
     for (const pane of map.glass) {
+      if (doorPanes.has(pane.glass)) continue;
       const g = new THREE.BoxGeometry(pane.x1 - pane.x0, pane.y1 - pane.y0, pane.z1 - pane.z0);
-      const m = new THREE.Mesh(g, glass);
+      // Hull windows are clearer, so that space does not turn grey.
+      const m = new THREE.Mesh(g, pane.armored ? hullGlass : glass);
       m.position.set((pane.x0 + pane.x1) / 2, (pane.y0 + pane.y1) / 2, (pane.z0 + pane.z1) / 2);
       m.add(new THREE.Mesh(paneFrame(pane), frame));
       this.root.add(m);
@@ -274,6 +349,39 @@ export class Level {
     }
   }
 
+  /** Two leaves that slide apart and a warning lamp above. */
+  private addDoor(airlock: NonNullable<GameMap['airlocks']>[number]): void {
+    const holder = new THREE.Group();
+    holder.position.set(airlock.x, airlock.y, airlock.z);
+    // Local X runs along the wall.
+    if (airlock.dz === 0) holder.rotation.y = Math.PI / 2;
+    const half = airlock.w / 2;
+    const leaves = [-1, 1].map((side) => {
+      const parts = [box(half, airlock.h, 0.14, '#8f9bb8'), box(half - 0.5, 0.7, 0.17, '#243050', 0, airlock.h * 0.18, 0), box(0.16, airlock.h, 0.18, '#ffc53d', -side * (half / 2 - 0.08), 0, 0)];
+      for (let i = 0; i < 4; i++) {
+        const stripe = box(0.2, 0.55, 0.17, '#ffc53d', -half / 2 + 0.45 + i * (half / 4), -airlock.h / 2 + 0.45, 0);
+        stripe.rotation.z = -0.6;
+        parts.push(stripe);
+      }
+      const leaf = bake(group(...parts));
+      leaf.position.set((side * half) / 2, airlock.h / 2, 0);
+      leaf.userData.home = leaf.position.x;
+      holder.add(leaf);
+      return leaf;
+    });
+    const lamp = new THREE.MeshBasicMaterial({ color: '#5a1d22' });
+    const bulb = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.22, 0.5), lamp);
+    bulb.position.set(0, airlock.h + 0.2, 0);
+    holder.add(bulb, box(airlock.w + 0.5, 0.18, 0.42, '#33405e', 0, airlock.h + 0.02, 0));
+    this.root.add(holder);
+    this.doors.push({ pane: airlock.pane, leaves, lamp, width: half, open: 0, wantOpen: false });
+  }
+
+  /** Which door's lamp flashes, -1 for none. */
+  setAlarm(door: number): void {
+    this.alarm = door;
+  }
+
   /** All imported furniture never moves, so it is merged into a single mesh. */
   private furnish(decorations: Decoration[]): void {
     const parts = decorations.filter((d) => d.kind === 'model').map((d) => {
@@ -314,6 +422,10 @@ export class Level {
       this.root.add(beam);
     } else if (d.kind === 'duct') {
       this.root.add(duct(d));
+    } else if (d.kind === 'reactor') {
+      this.root.add(reactor(d));
+    } else if (d.kind === 'space') {
+      this.root.add(space());
     } else if (d.kind === 'pit') {
       this.root.add(pit(d));
     } else if (d.kind === 'poster') {
@@ -376,6 +488,7 @@ export class Level {
 
   setBroken(broken: ReadonlySet<number>): void {
     this.panes.forEach((pane, id) => (pane.visible = !broken.has(id)));
+    for (const door of this.doors) door.wantOpen = broken.has(door.pane);
   }
 
   paneCenter(id: number): THREE.Vector3 | null {
@@ -393,12 +506,23 @@ export class Level {
       cup.rotation.y = time * 1.5;
       cup.position.y = cup.userData.baseY + Math.sin(time * 2 + i) * 0.07;
     });
+    const dt = Math.min(0.1, Math.max(0, time - this.lastTime));
+    this.lastTime = time;
+    this.doors.forEach((door, i) => {
+      door.open = Math.min(1, Math.max(0, door.open + (door.wantOpen ? dt : -dt) * 4));
+      for (const leaf of door.leaves) leaf.position.x = leaf.userData.home + Math.sign(leaf.userData.home) * door.open * (door.width - 0.12);
+      door.lamp.color.set(i === this.alarm && Math.sin(time * 14) > -0.2 ? '#ff3b45' : '#5a1d22');
+    });
     for (const top of this.pads) top.position.y = 0.06 + Math.abs(Math.sin(time * 3)) * 0.025;
   }
 
   dispose(): void {
     // Arenas can change every round, so textures must not pile up.
     this.root.traverse((o) => {
+      if (o instanceof THREE.Points) {
+        o.geometry.dispose();
+        (o.material as THREE.PointsMaterial).dispose();
+      }
       if (o instanceof THREE.InstancedMesh) o.dispose();
       if (!(o instanceof THREE.Mesh)) return;
       for (const material of [o.material].flat() as THREE.MeshBasicMaterial[]) {

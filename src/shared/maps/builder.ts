@@ -68,6 +68,27 @@ export class MapBuilder {
     this.map.glass.push({ glass: this.map.glass.length, x0, x1, y0, y1, z0, z1 });
   }
 
+  /** Row of unbreakable panes with posts, along X (`axis` = 'x') or Z. */
+  window(axis: 'x' | 'z', from: number, to: number, at: number, y0: number, y1: number, paneWidth: number): void {
+    const first = this.map.glass.length;
+    this.glassRow(axis, from, to, at, y0, y1, paneWidth, 0.24, 0.12);
+    for (const pane of this.map.glass.slice(first)) pane.armored = true;
+  }
+
+  /** A sliding door into the open; `out` is the direction (+1 or -1) across the wall. */
+  airlock(name: string, axis: 'x' | 'z', from: number, to: number, at: number, height: number, out: number): void {
+    const pane = this.map.glass.length;
+    if (axis === 'x') this.glass(from, to, 0, height, at - 0.06, at + 0.06);
+    else this.glass(at - 0.06, at + 0.06, 0, height, from, to);
+    this.map.glass[pane]!.armored = true;
+    const middle = (from + to) / 2;
+    (this.map.airlocks ??= []).push({
+      name, pane, w: to - from, h: height, y: 0,
+      x: axis === 'x' ? middle : at, z: axis === 'x' ? at : middle,
+      dx: axis === 'x' ? 0 : out, dz: axis === 'x' ? out : 0,
+    });
+  }
+
   /** Row of glass panes with posts, running along X (`axis` = 'x') or Z. */
   glassRow(axis: 'x' | 'z', from: number, to: number, at: number, y0: number, y1: number, paneWidth: number, post = 0.2, thick = 0.08): void {
     const count = Math.max(1, Math.round((to - from) / paneWidth));

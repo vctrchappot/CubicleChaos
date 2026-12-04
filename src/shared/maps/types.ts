@@ -16,6 +16,18 @@ export interface GlassPane extends Box {
   glass: number;
 }
 
+/** A door to the outside that opens now and then. */
+export interface Airlock extends V3 {
+  name: string;
+  /** The pane that is the door. */
+  pane: number;
+  /** Which way is out. */
+  dx: number;
+  dz: number;
+  w: number;
+  h: number;
+}
+
 export interface PropSpawn {
   type: PropType;
   /** Position of the prop's centre. */
@@ -38,7 +50,7 @@ export interface Waypoint extends V3 {
 }
 
 export interface Decoration {
-  kind: 'lamp' | 'sign' | 'whiteboard' | 'model' | 'hoop' | 'city' | 'poster' | 'beam' | 'duct' | 'pit';
+  kind: 'lamp' | 'sign' | 'whiteboard' | 'model' | 'hoop' | 'city' | 'poster' | 'beam' | 'duct' | 'pit' | 'reactor' | 'space';
   x: number; y: number; z: number;
   w?: number; h?: number; d?: number;
   /** Facing. For signs 0 faces +Z; for models 0 keeps the imported orientation. */
@@ -66,6 +78,7 @@ export interface GameMap {
   colors: Partial<Record<Material, string>>;
   boxes: MapBox[];
   glass: GlassPane[];
+  airlocks?: Airlock[];
   props: PropSpawn[];
   spawns: SpawnPoint[];
   pads: LaunchPad[];

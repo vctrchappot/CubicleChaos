@@ -265,7 +265,7 @@ button.danger { background: var(--red); color: var(--white); }
 /* Mode and map tiles, toggles and steppers. */
 .tiles { display: grid; gap: 7px; }
 .modes { grid-template-columns: repeat(3, 1fr); }
-.maps { grid-template-columns: repeat(4, 1fr); margin-top: 9px; }
+.maps { grid-template-columns: repeat(5, 1fr); margin-top: 9px; }
 .tiles button { display: flex; align-items: center; justify-content: center; gap: 7px; min-width: 0; line-height: 1.1; }
 .modes button { flex-direction: column; gap: 0; font-family: var(--display); font-weight: 400; font-size: 13.5px; padding: 3px 3px 5px; text-align: center; }
 .tiles i { font-style: normal; font-size: 23px; line-height: 1.2; }
@@ -550,6 +550,12 @@ tr.winner td:nth-child(2)::after { content: ' 👑'; }
 @media (max-height: 740px) {
   #scoreboard.crowded #podium { display: none !important; }
   #scoreboard #score-title { font-size: 26px; }
+}
+
+/* Laptop screens: the lobby should fit without scrolling. */
+@media (max-height: 800px) and (min-width: 1061px) {
+  .lobby { gap: 9px 16px; }
+  .controls { gap: 4px 7px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

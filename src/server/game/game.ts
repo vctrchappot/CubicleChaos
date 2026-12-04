@@ -6,6 +6,8 @@ import type { EventId } from '../../shared/events.ts';
 import { MAPS, MAP_RANDOM, MAP_ROTATE, createCollisionWorld, getMap, insideMap } from '../../shared/maps/index.ts';
 import type { GameMap, LaunchPad } from '../../shared/maps/types.ts';
 import { add, clamp, makeRandom, round, scale, v3, viewDir } from '../../shared/math.ts';
+import { airlockSnap, createAirlock, updateAirlock } from './airlock.ts';
+import type { AirlockState } from './airlock.ts';
 import { Button, createMoveState, heightOf, stepMovement } from '../../shared/movement.ts';
 import type { SoftObstacle, StickyZone } from '../../shared/movement.ts';
 import { effectMovement } from '../../shared/powerups.ts';
@@ -81,6 +83,8 @@ export class Game {
   chair: Chair | null = null;
   /** Deadline mode only. */
   deadline: Deadline | null = null;
+  /** Only on arenas with doors to the outside. */
+  airlock: AirlockState | null = null;
   /** Whether anybody was knocked out in this round yet. */
   firstBlood = false;
   /** Set when the world was reset and clients need the full state again. */
@@ -117,7 +121,7 @@ export class Game {
     this.changedProps.clear();
     this.items.clear();
     // Pane numbers belong to the old arena, and so do the bots' routes.
-    this.events = this.events.filter((e) => e.k !== 'glass');
+    this.events = this.events.filter((e) => e.k !== 'glass' && e.k !== 'door');
     for (const p of this.players.values()) {
       if (!p.bot) continue;
       p.bot.path = [];
@@ -327,6 +331,7 @@ export class Game {
     if (this.settings.mapId === MAP_ROTATE && this.round > 1) this.loadMap(getMap(ids[(ids.indexOf(this.map.id) + 1) % ids.length]!));
     this.chooseEvent();
     this.mode.reset?.(this);
+    this.airlock = createAirlock(this);
     for (const id of this.world.broken) this.physics.setGlass(id, true);
     this.world.broken.clear();
     for (const prop of this.props.values()) resetProp(this, prop);
@@ -703,6 +708,7 @@ export class Game {
     this.updateBodyContact();
     this.updateCoffee(dt);
     updateBoxes(this, dt);
+    updateAirlock(this, dt);
     if (this.phase === 'playing') this.mode.update?.(this, dt);
 
     for (const p of this.players.values()) {
@@ -819,7 +825,7 @@ export class Game {
       : null;
     const d = this.deadline;
     const bomb: BombSnap | null = d ? { holder: d.holder, left: round(Math.max(0, d.holder ? d.left : d.pause), 1) } : null;
-    return { players, props, items, coffee, boxes, mug, zone, bomb, airlock: null, match: this.matchState(), events };
+    return { players, props, items, coffee, boxes, mug, zone, bomb, airlock: airlockSnap(this), match: this.matchState(), events };
   }
 
   shouldSnapshot(): boolean {

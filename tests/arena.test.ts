@@ -164,7 +164,7 @@ describe('arenas', () => {
       if (game.map.id !== maps.at(-1)) maps.push(game.map.id);
     }
     assert.equal(maps.length, 3, maps.join(' → '));
-    assert.equal(maps[0], maps[2]);
+    assert.equal(new Set(maps).size, 3, maps.join(' → '));
     game.dispose();
   });
 });

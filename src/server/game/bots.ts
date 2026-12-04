@@ -141,9 +141,32 @@ function flee(game: Game, p: Player, bot: BotBrain, dt: number): V3 {
   return bot.refuge;
 }
 
+/** Somewhere out of the draught while an airlock near this bot is about to open or open. */
+function shelter(game: Game, p: Player, bot: BotBrain): V3 | null {
+  const lock = game.airlock;
+  // Bots are slow to take the siren seriously, so they can be caught too.
+  if (!lock || lock.stage === 'idle' || (lock.stage === 'warn' && lock.left > (bot.skill.aggression > 0.8 ? 0.8 : 0.15))) return null;
+  const door = game.map.airlocks![lock.i]!;
+  const safe = game.balance.airlock.reach + 1;
+  if (Math.hypot(p.move.x - door.x, p.move.z - door.z) > safe) return null;
+  let best: V3 | null = null;
+  let bestD = Infinity;
+  for (const w of game.map.waypoints) {
+    if (Math.abs(w.y - p.move.y) > 1 || Math.hypot(w.x - door.x, w.z - door.z) <= safe) continue;
+    const d = Math.hypot(w.x - p.move.x, w.z - p.move.z);
+    if (d < bestD) {
+      bestD = d;
+      best = v3(w.x, w.y, w.z);
+    }
+  }
+  return best;
+}
+
 /** Where the mode wants this bot, if that matters more than the nearest opponent. */
 function objectiveOf(game: Game, p: Player, bot: BotBrain, dt: number): V3 | null {
   if (game.phase !== 'playing') return null;
+  const away = shelter(game, p, bot);
+  if (away) return away;
   if (game.chair) return v3(game.chair.pos.x, game.chair.pos.y, game.chair.pos.z);
   const deadline = game.deadline;
   if (deadline) {

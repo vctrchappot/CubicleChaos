@@ -118,7 +118,7 @@ function updateProjectile(game: Game, item: Item, dt: number): void {
 
   if (wall) {
     const point = add(item.pos, scale(dir, wall.t));
-    if (wall.box.glass !== undefined) {
+    if (wall.box.glass !== undefined && !wall.box.armored) {
       breakGlass(game, wall.box.glass, dir);
       item.pos = add(point, scale(dir, 0.1));
       return;

@@ -62,7 +62,7 @@ function buildLogos(): void {
 const LIMITS = { rounds: [1, 10], winsNeeded: [1, 10], roundTime: [30, 300], bots: [0, 11] } as const;
 
 const MODE_HELP = {
-  chair: 'Bleib allein beim goldenen Sessel: 1 Punkt pro Sekunde. Sind zwei im Kreis, zählt nichts. Er zieht alle 22 s um.',
+  chair: 'Bleib allein beim goldenen Sessel: Du sammelst laufend Punkte. Sind zwei im Kreis, zählt nichts. Er zieht alle 22 s um.',
   deadline: 'Die Bombe tickt. Berühre oder triff jemanden, um sie loszuwerden. Wer sie bei null hat, fliegt raus; alle anderen bekommen 1 Punkt.',
   teams: 'Rot gegen Blau ohne Eigenbeschuss. Punkte wie im Free for All, aber pro Team gezählt.',
   mug: 'Schnapp dir die goldene Tasse: 1 Punkt pro Sekunde. Wer hart getroffen wird, lässt sie fallen.',
@@ -108,6 +108,8 @@ export class Ui {
   mug: MugSnap | null = null;
   zone: ZoneSnap | null = null;
   bomb: BombSnap | null = null;
+  /** Warning text of an airlock, empty while all doors are quiet. */
+  airlock = '';
   /** Position of the slot machine while a mystery box is rolling. */
   private reel = 0;
   private reelTimer = 0;
@@ -445,6 +447,7 @@ export class Ui {
 
     this.bannerTimer -= dt;
     if (this.bannerTimer <= 0) setText($('banner'), '');
+    if (match.phase === 'playing') warning ||= this.airlock;
     setText($('subbanner'), warning || sub);
     $('subbanner').classList.toggle('warning', !!warning);
     this.toastTimer -= dt;

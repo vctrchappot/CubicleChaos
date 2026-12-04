@@ -1,7 +1,8 @@
 # Cubicle Chaos
 
 Ein physikbasiertes Slapstick-Multiplayer-Spiel in der Ich-Perspektive für das lokale Netzwerk.
-Zwei bis zwölf Kolleginnen und Kollegen jagen sich durch ein Bürohochhaus und ein Schulhaus: mit
+Zwei bis zwölf Kolleginnen und Kollegen jagen sich durch ein Bürohochhaus, ein Schulhaus und eine
+Raumstation: mit
 Faustwerfer, Taser, Laubbläser, Bananenschalen und allem, was nicht festgeschraubt ist.
 
 Keine Konten, keine Cloud, keine Installation für Mitspielende: Eine Person startet den Server,
@@ -83,6 +84,7 @@ beitreten. Nicht ins Internet freigeben.
 | Rechte Maustaste / `F` | Schubsen |
 | `E` | Gegenstand greifen oder fallen lassen |
 | `1`, `2`, `Q`, Mausrad | Gadget wechseln |
+| `3`, `4`, `5` | Emotes: Tanzen, Winken, Auslachen |
 | `Tab` | Punktestand |
 | `Esc` | Menü |
 
@@ -150,10 +152,26 @@ die Kisten abschalten; Dauer, Stärke und Häufigkeit stehen unter `powerups` in
 - **Etage 42:** Grossraumbüro mit Galerien, Liftschacht und Dachterrasse.
 - **Schulhaus:** Turnhalle mit nie fertig gebautem Hallenbad und Trampolinen, Schulzimmer, Mensa,
   Pausenbalkon.
+- **Raumstation:** Filiale im Orbit mit Reaktor, Laufsteg, vier Modulen und drei **Luftschleusen**.
+  Alle paar Sekunden heult die Sirene, eine Schleuse geht auf und saugt Leute und Möbel ins All.
+  Rettung: wegsprinten oder hinter eine Wand oder einen Pfeiler. Hineinschubsen zählt. Werte unter
+  `airlock` in `config/balance.json`.
 
-Voreinstellung ist «Wechsel» (jede Runde die andere Karte); wählbar sind auch eine feste Karte oder
+Voreinstellung ist «Wechsel» (jede Runde die nächste Karte); wählbar sind auch eine feste Karte oder
 Zufall. Sind **Rundenereignisse** an (Voreinstellung), bringt jede Runde eines davon:
-Mondschwerkraft, Bananenregen oder frisch gebohnerten Boden.
+Mondschwerkraft, Bananenregen, frisch gebohnerten Boden, Espresso für alle (schneller),
+Gummiball-Büro (Treffer schleudern weiter), dicke Köpfe (reine Optik) oder Stromausfall mit
+Taschenlampen.
+
+### Serien und Emotes
+
+Wer als Erste oder Erster trifft, zweimal kurz hintereinander, drei- oder fünfmal in Folge, sich
+rächt oder eine fremde Serie beendet, wird gross angesagt. Die **Ansagerstimme** nutzt nur
+deutsche Stimmen, die auf dem Gerät selbst laufen (kein Name geht an einen Online-Dienst); gibt es
+keine, bleibt es bei Schrift und Fanfare. Abschaltbar im Menü.
+
+Emotes (`3`, `4`, `5`) zeigen die eigene Figur kurz von vorne. Laufen, Angreifen oder ein Treffer
+brechen sie ab, man ist dabei also verwundbar.
 
 ### Modi
 
@@ -168,6 +186,11 @@ Mondschwerkraft, Bananenregen oder frisch gebohnerten Boden.
   Punkt, ist aber etwas langsamer. Ein harter Treffer oder Umfallen schlägt sie weg. Liegt sie
   acht Sekunden herum oder fliegt aus dem Gebäude, steht sie wieder in der Mitte (Werte unter
   `mug` in `config/balance.json`).
+- **Chefsessel:** Wer allein beim goldenen Sessel steht, sammelt laufend Punkte. Sind zwei oder
+  mehr im Kreis, zählt nichts. Der Sessel zieht regelmässig um (`chair`).
+- **Deadline:** Eine Person hat die tickende Deadline und ist etwas schneller. Berühren oder
+  Treffen gibt sie weiter. Bei null scheidet aus, wer sie hat, alle anderen bekommen einen Punkt.
+  Sich vorher rauswerfen zu lassen hilft nicht: Sie springt mit laufender Zeit weiter (`deadline`).
 
 Bots (drei Stärken) füllen leere Plätze oder dienen zum Üben allein.
 
@@ -251,7 +274,8 @@ kleiner Controller in `shared/movement.ts`, damit Client und Server exakt gleich
 **Neue Map:** Datei in `src/shared/maps/` mit dem `MapBuilder` anlegen (Boxen, Glas, Möbel, Spawns,
 Sprungkissen, Kaffee, Glückskisten, Wegpunkte für Bots, erlaubte Zonen mit `m.zone(…)`) und in
 `maps/index.ts` eintragen. `m.furniture(…)` setzt eine Kollisionsbox, die als Möbelmodell gezeichnet
-wird, `m.model(…)` reine Deko. Für die Lobby kommt ein Knopf in `index.html` dazu.
+wird, `m.model(…)` reine Deko, `m.window(…)` unzerbrechliche Scheiben und `m.airlock(…)` eine
+Schleuse. Für die Lobby kommt ein Knopf in `index.html` dazu.
 `tests/arena.test.ts` prüft jede Karte (Spawns frei, Wegpunkte erreichbar, Möbel stabil).
 
 **Neuer Glückskisten-Effekt:** Eintrag in `src/shared/powerups.ts`, Werte unter `powerups.effects` in

@@ -11,7 +11,7 @@ import { PLAYER_HIT_RADIUS, distanceToPlayer, playerCenter, playerVelocity, targ
 import type { Prop } from './types.ts';
 
 export function breakGlass(game: Game, id: number, dir: V3): void {
-  if (game.world.broken.has(id)) return;
+  if (game.world.broken.has(id) || game.map.glass[id]!.armored) return;
   game.world.broken.add(id);
   game.physics.setGlass(id, false);
   game.emit({ k: 'glass', id, dir: roundPos(normalize(dir)) });

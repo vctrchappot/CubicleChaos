@@ -95,7 +95,14 @@ export class Replica {
       list.push({ time: snap.time, s });
       while (list.length > 8) list.shift();
     }
-    for (const event of snap.events) if (event.k === 'glass') this.world.broken.add(event.id);
+    for (const event of snap.events) {
+      if (event.k === 'glass') this.world.broken.add(event.id);
+      else if (event.k === 'door') {
+        const pane = this.map.airlocks![event.id]!.pane;
+        if (event.open) this.world.broken.add(pane);
+        else this.world.broken.delete(pane);
+      }
+    }
 
     this.reconcile(snap, myId);
   }
