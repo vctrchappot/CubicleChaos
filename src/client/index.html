@@ -5,124 +5,129 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Cubicle Chaos</title>
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
-  <link rel="preload" href="/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/lilita-one-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/nunito-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
   <canvas id="game"></canvas>
 
   <section id="join" class="screen">
-    <form class="card join-card" id="join-form">
-      <h1>Cubicle<br>Chaos</h1>
-      <p class="muted">Büroschlacht und Pausenkrieg. Ohne Blut, mit viel Bananenschale.</p>
-      <label for="name">Dein Spitzname</label>
-      <input id="name" maxlength="18" autocomplete="off" placeholder="z.B. Praktikant Pesche" required>
-      <button class="primary" type="submit">Rein ins Büro</button>
-      <p class="error" id="join-error" hidden></p>
-    </form>
+    <div class="floaties" aria-hidden="true"></div>
+    <div class="join-stage">
+      <h1 class="logo" aria-label="Cubicle Chaos"><span class="word">Cubicle</span><span class="word">Chaos</span></h1>
+      <p class="sticker">Büroschlacht &amp; Pausenkrieg · null Blut, viel Bananenschale</p>
+      <form class="panel join-card" id="join-form">
+        <label for="name">Wie heisst du im Büro?</label>
+        <div class="name-row">
+          <input id="name" maxlength="18" autocomplete="off" placeholder="z.B. Kaffee-Karin" required>
+          <button id="dice" type="button" title="Zufälliger Name" aria-label="Zufälliger Name">🎲</button>
+        </div>
+        <button class="primary big" type="submit">Rein ins Büro!</button>
+        <p class="error" id="join-error" hidden></p>
+      </form>
+    </div>
+    <div id="parade" aria-hidden="true"></div>
   </section>
 
   <section id="lobby" class="screen" hidden>
+    <div class="floaties" aria-hidden="true"></div>
     <div class="lobby">
       <header>
-        <h1>Cubicle Chaos</h1>
+        <h1 class="logo small" aria-label="Cubicle Chaos"><span class="word">Cubicle</span><span class="word">Chaos</span></h1>
         <div class="share">
-          <span class="muted">Freunde öffnen</span>
+          <span>📣 Freunde öffnen</span>
           <button id="share-url" class="url" type="button" title="Adresse kopieren"></button>
         </div>
       </header>
 
-      <div class="card" id="players-card">
-        <h2>Im Büro <span class="muted" id="player-count"></span></h2>
-        <ul id="player-list"></ul>
+      <div class="panel" id="players-card">
+        <h2>🪪 Im Büro <span class="badge" id="player-count"></span></h2>
+        <ul id="player-list" class="people"></ul>
+        <p id="free-seats"></p>
         <ul id="ban-list" class="bans"></ul>
       </div>
 
-      <div class="card" id="settings-card">
-        <h2>Match</h2>
-        <div class="field">
-          <span>Modus</span>
-          <div class="segmented" data-setting="mode">
-            <button type="button" data-value="ffa">Free for All</button>
-            <button type="button" data-value="lms">Last Man Standing</button>
-            <button type="button" data-value="teams">Abteilungskampf</button>
-            <button type="button" data-value="mug">Goldene Tasse</button>
+      <div class="panel" id="settings-card">
+        <h2>🎮 Das Match</h2>
+        <div class="segmented tiles modes" data-setting="mode" role="group" aria-label="Modus">
+          <button type="button" data-value="ffa"><i>🥊</i>Free for All</button>
+          <button type="button" data-value="lms"><i>🧍</i>Last Man Standing</button>
+          <button type="button" data-value="teams"><i>⚔️</i>Abteilungs&shy;kampf</button>
+          <button type="button" data-value="mug"><i>☕</i>Goldene Tasse</button>
+        </div>
+        <p class="help" id="mode-help"></p>
+        <div class="segmented tiles maps" data-setting="mapId" role="group" aria-label="Karte">
+          <button type="button" data-value="rotate"><i>🔁</i>Wechsel</button>
+          <button type="button" data-value="office"><i>🏢</i>Etage 42</button>
+          <button type="button" data-value="school"><i>🏫</i>Schulhaus</button>
+          <button type="button" data-value="random"><i>❓</i>Zufall</button>
+        </div>
+        <div class="options">
+          <div class="field">
+            <span>⚡ Ereignisse</span>
+            <div class="segmented" data-setting="events">
+              <button type="button" data-value="on">An</button>
+              <button type="button" data-value="off">Aus</button>
+            </div>
+          </div>
+          <div class="field">
+            <span>🎁 Glückskisten</span>
+            <div class="segmented" data-setting="powerups">
+              <button type="button" data-value="on">An</button>
+              <button type="button" data-value="off">Aus</button>
+            </div>
+          </div>
+          <div class="field" data-only="ffa teams mug"><span>🔄 Runden</span><div class="stepper" data-setting="rounds" data-step="1"></div></div>
+          <div class="field" data-only="lms"><span>🏆 Siege bis zum Titel</span><div class="stepper" data-setting="winsNeeded" data-step="1"></div></div>
+          <div class="field"><span id="time-label"></span><div class="stepper" data-setting="roundTime" data-step="15"></div></div>
+          <div class="field"><span>🤖 Bots</span><div class="stepper" data-setting="bots" data-step="1"></div></div>
+          <div class="field">
+            <span>🧠 Bot-Stärke</span>
+            <div class="segmented" data-setting="botSkill">
+              <button type="button" data-value="easy">Azubi</button>
+              <button type="button" data-value="normal">Profi</button>
+              <button type="button" data-value="hard">Chef</button>
+            </div>
           </div>
         </div>
-        <p class="muted small" id="mode-help"></p>
-        <div class="field">
-          <span>Karte</span>
-          <div class="segmented" data-setting="mapId">
-            <button type="button" data-value="rotate">Wechsel</button>
-            <button type="button" data-value="office">Etage 42</button>
-            <button type="button" data-value="school">Schulhaus</button>
-            <button type="button" data-value="random">Zufall</button>
-          </div>
-        </div>
-        <div class="field">
-          <span>Rundenereignisse</span>
-          <div class="segmented" data-setting="events">
-            <button type="button" data-value="on">An</button>
-            <button type="button" data-value="off">Aus</button>
-          </div>
-        </div>
-        <div class="field">
-          <span>Glückskisten</span>
-          <div class="segmented" data-setting="powerups">
-            <button type="button" data-value="on">An</button>
-            <button type="button" data-value="off">Aus</button>
-          </div>
-        </div>
-        <div class="field" data-only="ffa teams mug"><span>Runden</span><div class="stepper" data-setting="rounds" data-step="1"></div></div>
-        <div class="field" data-only="lms"><span>Rundensiege bis zum Sieg</span><div class="stepper" data-setting="winsNeeded" data-step="1"></div></div>
-        <div class="field"><span id="time-label">Rundenzeit (s)</span><div class="stepper" data-setting="roundTime" data-step="15"></div></div>
-        <div class="field"><span>Bots</span><div class="stepper" data-setting="bots" data-step="1"></div></div>
-        <div class="field">
-          <span>Bot-Stärke</span>
-          <div class="segmented" data-setting="botSkill">
-            <button type="button" data-value="easy">Azubi</button>
-            <button type="button" data-value="normal">Profi</button>
-            <button type="button" data-value="hard">Chef</button>
-          </div>
-        </div>
-        <button class="primary" id="start" type="button">Match starten</button>
-        <p class="muted small" id="host-hint" hidden>Der Host stellt das Match ein und startet.</p>
+        <button class="primary big" id="start" type="button">Los geht's! 🚀</button>
+        <p class="waiting" id="host-hint" hidden>Warten auf den Host<span class="dots"><i>.</i><i>.</i><i>.</i></span></p>
       </div>
 
-      <div class="card" id="figure-card">
-        <h2>Deine Figur</h2>
-        <div id="figures"></div>
-        <div class="field" id="team-field" hidden>
-          <span>Dein Team</span>
-          <div class="pick" id="team-pick">
-            <button type="button" data-team="-1">Egal</button>
-            <button type="button" data-team="0">Rot</button>
-            <button type="button" data-team="1">Blau</button>
+      <div class="column">
+        <div class="panel" id="figure-card">
+          <h2>🧍 Deine Figur</h2>
+          <div id="figures"></div>
+          <div class="field" id="team-field" hidden>
+            <span>Dein Team</span>
+            <div class="pick" id="team-pick">
+              <button type="button" data-team="-1">Egal</button>
+              <button type="button" data-team="0">Rot</button>
+              <button type="button" data-team="1">Blau</button>
+            </div>
           </div>
+        </div>
+
+        <div class="panel" id="loadout-card">
+          <h2>🧰 Dein Werkzeug <span class="badge">2 wählen</span></h2>
+          <div class="loadout" data-loadout></div>
+          <p class="help" data-loadout-help></p>
         </div>
       </div>
 
-      <div class="card" id="loadout-card">
-        <h2>Deine Ausrüstung <span class="muted">2 wählen</span></h2>
-        <div class="loadout" data-loadout></div>
-        <p class="muted small" data-loadout-help></p>
-      </div>
-
-      <div class="card" id="controls-card">
-        <h2>Steuerung</h2>
-        <dl class="controls">
-          <div><dt>WASD</dt><dd>Laufen</dd></div>
-          <div><dt>Shift</dt><dd>Sprinten</dd></div>
-          <div><dt>Leertaste</dt><dd>Springen</dd></div>
-          <div><dt>C / Ctrl</dt><dd>Ducken, im Sprint: Slide</dd></div>
-          <div><dt>Linksklick</dt><dd>Gadget / Werfen (halten lädt)</dd></div>
-          <div><dt>Rechtsklick / F</dt><dd>Schubsen</dd></div>
-          <div><dt>E</dt><dd>Gegenstand nehmen / ablegen</dd></div>
-          <div><dt>1, 2, Q, Rad</dt><dd>Gadget wechseln</dd></div>
-          <div><dt>Tab</dt><dd>Punktestand</dd></div>
-          <div><dt>Esc</dt><dd>Menü</dd></div>
-        </dl>
-      </div>
+      <dl class="controls" id="controls-card" aria-label="Steuerung">
+        <div><dt>WASD</dt><dd>Laufen</dd></div>
+        <div><dt>Shift</dt><dd>Sprinten</dd></div>
+        <div><dt>Leertaste</dt><dd>Springen</dd></div>
+        <div><dt>C / Ctrl</dt><dd>Ducken, im Sprint Slide</dd></div>
+        <div><dt>Linksklick</dt><dd>Gadget / Werfen (halten lädt)</dd></div>
+        <div><dt>Rechtsklick / F</dt><dd>Schubsen</dd></div>
+        <div><dt>E</dt><dd>Nehmen / Ablegen</dd></div>
+        <div><dt>1 · 2 · Q · Rad</dt><dd>Gadget wechseln</dd></div>
+        <div><dt>Tab</dt><dd>Punktestand</dd></div>
+        <div><dt>Esc</dt><dd>Menü</dd></div>
+      </dl>
     </div>
   </section>
 
@@ -140,8 +145,11 @@
     <ul id="feed"></ul>
 
     <div id="nerves">
-      <div class="label"><span>Nerven</span><strong id="nerves-value"></strong></div>
-      <div class="bar"><i id="nerves-fill"></i></div>
+      <div class="avatar"><img id="avatar" alt=""><span id="nerves-face"></span></div>
+      <div class="meter">
+        <div class="label"><span>Nerven</span><strong id="nerves-value"></strong></div>
+        <div class="bar"><i id="nerves-fill"></i></div>
+      </div>
     </div>
     <div id="gadgets"></div>
 
@@ -157,36 +165,39 @@
   </div>
 
   <section id="scoreboard" hidden>
-    <div class="card">
+    <div class="panel">
       <h2 id="score-title">Punktestand</h2>
-      <p class="muted" id="score-sub"></p>
+      <p id="score-sub"></p>
+      <div id="podium" hidden></div>
+      <ul id="awards" hidden></ul>
       <table>
         <thead><tr><th></th><th>Name</th><th>Punkte</th><th>KOs</th><th>Aus</th><th>Siege</th><th>Ping</th></tr></thead>
         <tbody id="score-body"></tbody>
       </table>
     </div>
   </section>
+  <div id="confetti" aria-hidden="true"></div>
 
   <section id="menu" class="screen overlay" hidden>
-    <div class="card menu-card">
-      <h2>Pause</h2>
-      <button class="primary" id="resume" type="button">Weiterspielen</button>
-      <h3>Ausrüstung <span class="muted">gilt ab dem nächsten Spawn</span></h3>
+    <div class="panel menu-card">
+      <h2 class="title">Kaffeepause ☕</h2>
+      <button class="primary big" id="resume" type="button">Weiterspielen</button>
+      <h3>🧰 Werkzeug <span class="muted">gilt ab dem nächsten Spawn</span></h3>
       <div class="loadout compact" data-loadout></div>
-      <p class="muted small" data-loadout-help></p>
+      <p class="help" data-loadout-help></p>
       <div id="moderation" hidden>
-        <h3>Spieler verwalten <span class="muted">nur du als Host</span></h3>
+        <h3>👑 Spieler verwalten <span class="muted">nur du als Host</span></h3>
         <ul id="mod-list" class="people"></ul>
         <ul id="mod-bans" class="bans"></ul>
       </div>
-      <h3>Einstellungen</h3>
+      <h3>⚙️ Einstellungen</h3>
       <label class="slider">Maus-Empfindlichkeit <output></output><input type="range" id="sensitivity" min="0.2" max="3" step="0.05"></label>
       <label class="slider">Sichtfeld <output></output><input type="range" id="fov" min="80" max="115" step="1"></label>
       <label class="slider">Lautstärke <output></output><input type="range" id="volume" min="0" max="1" step="0.05"></label>
       <label class="check"><input type="checkbox" id="shadows"> Schatten (aus = schneller)</label>
       <div class="menu-actions">
         <button type="button" id="abort" hidden>Match abbrechen</button>
-        <button type="button" id="leave">Büro verlassen</button>
+        <button type="button" id="leave" class="danger">Büro verlassen</button>
       </div>
     </div>
   </section>

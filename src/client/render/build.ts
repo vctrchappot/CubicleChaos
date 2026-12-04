@@ -76,12 +76,13 @@ export function group(...children: THREE.Object3D[]): THREE.Group {
 /** Text rendered into a texture, for signs, name tags and comic words. */
 export function textTexture(
   text: string,
-  options: { size?: number; color?: string; background?: string; stroke?: string; weight?: number } = {},
+  options: { size?: number; color?: string; background?: string; stroke?: string } = {},
 ): { texture: THREE.CanvasTexture; aspect: number } {
   const size = options.size ?? 64;
   const canvas = document.createElement('canvas');
   const context = canvas.getContext('2d')!;
-  const font = `${options.weight ?? 800} ${size}px Inter, system-ui, sans-serif`;
+  // Lilita One only has one weight; asking for more would smear it.
+  const font = `400 ${size}px 'Lilita One', system-ui, sans-serif`;
   context.font = font;
   canvas.width = Math.ceil(context.measureText(text).width + size * 0.8);
   canvas.height = Math.ceil(size * 1.5);

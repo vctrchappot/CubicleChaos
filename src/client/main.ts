@@ -15,6 +15,8 @@ audio.setVolume(prefs.volume);
 
 let net: Net | null = null;
 let session: Session | null = null;
+/** Players seen in the lobby, to greet newcomers with a sound. */
+let crowd = 0;
 
 const ui = new Ui(
   {
@@ -82,6 +84,10 @@ function connect(): void {
           return;
         }
         session?.handle(msg);
+        if (msg.t === 'lobby') {
+          if (msg.phase === 'lobby' && crowd && msg.players.length > crowd) audio.play('join');
+          crowd = msg.players.length;
+        }
       },
       status: (connected) => ui.connection(connected),
     },
@@ -92,7 +98,7 @@ function connect(): void {
 async function boot(): Promise<void> {
   // Text drawn into 3D textures needs the font to be ready.
   await Promise.race([
-    Promise.all([document.fonts.load('800 32px Inter'), document.fonts.load('900 32px Inter')]),
+    Promise.all([document.fonts.load("400 32px 'Lilita One'"), document.fonts.load('900 32px Nunito')]),
     new Promise((resolve) => setTimeout(resolve, 1500)),
   ]).catch(() => {});
 
@@ -113,6 +119,7 @@ async function boot(): Promise<void> {
     console.error(error);
     return;
   }
+  ui.assetsReady();
   bindSettings();
   // A reload during a session returns straight to the seat.
   if (inSession() && prefs.name) connect();
@@ -144,4 +151,11 @@ function bindSettings(): void {
 }
 
 window.addEventListener('pointerdown', () => audio.unlock());
+// Every button in the menus clicks and ticks.
+const button = (target: EventTarget | null) => (target instanceof Element ? target.closest<HTMLButtonElement>('button:not(:disabled)') : null);
+document.addEventListener('click', (e) => button(e.target) && audio.play('uiclick'), true);
+document.addEventListener('pointerover', (e) => {
+  const entered = button(e.target);
+  if (entered && !entered.contains(e.relatedTarget as Node | null)) audio.play('uihover');
+});
 void boot();

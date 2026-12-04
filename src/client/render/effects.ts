@@ -101,7 +101,7 @@ export class Effects {
   word(text: string, at: V3, color = '#ffd53d', scale = 1): void {
     const key = `${text}/${color}`;
     let label = this.textures.get(key);
-    if (!label) this.textures.set(key, (label = textTexture(text, { size: 96, color, stroke: '#16181d', weight: 900 })));
+    if (!label) this.textures.set(key, (label = textTexture(text, { size: 96, color, stroke: '#16181d' })));
     const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: label.texture, depthTest: false, transparent: true }));
     sprite.position.set(at.x + (Math.random() - 0.5) * 0.4, at.y + 0.6, at.z + (Math.random() - 0.5) * 0.4);
     sprite.material.rotation = (Math.random() - 0.5) * 0.45;

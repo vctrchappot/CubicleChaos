@@ -300,4 +300,4 @@ node tools/import-assets.mjs <Office Pack> <Ultimate Guns Pack> <Furniture Kit> 
 Veröffentlichung oder Weitergabe müssen Herkunft und Bedingungen (allenfalls Namensnennung) geklärt
 werden.
 
-Schrift: [Inter](https://rsms.me/inter/) (SIL Open Font License), lokal mitgeliefert.
+Schriften: [Lilita One](https://fonts.google.com/specimen/Lilita+One) und [Nunito](https://fonts.google.com/specimen/Nunito) (beide SIL Open Font License), lokal mitgeliefert.

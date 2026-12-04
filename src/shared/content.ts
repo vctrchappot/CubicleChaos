@@ -19,7 +19,7 @@ export const GADGETS: Record<GadgetId, GadgetInfo> = {
   pad: { name: 'Sprungkissen', tagline: 'Abkürzung, Falle und Katapult.', counter: 'Gut sichtbar, nur eines gleichzeitig.', color: '#8e4ec6' },
   plunger: { name: 'Pümpel-Harpune', tagline: 'Zieht dich hin oder andere her.', counter: 'Muss genau treffen.', color: '#0090ff' },
   gravity: { name: 'Gravi-Sauger', tagline: 'Möbel greifen und abfeuern.', counter: 'Ohne Gegenstand wirkungslos.', color: '#12a594' },
-  stamp: { name: 'Versetzungsstempel', tagline: 'Tauscht den Platz mit dem Getroffenen. Auch im freien Fall.', counter: 'Sichtbares Projektil, macht keinen Schaden.', color: '#e93d82' },
+  stamp: { name: 'Versetzungs­stempel', tagline: 'Tauscht den Platz mit dem Getroffenen. Auch im freien Fall.', counter: 'Sichtbares Projektil, macht keinen Schaden.', color: '#e93d82' },
   hammer: { name: 'Quietschhammer', tagline: 'Quietsch! Wer nah steht, liegt.', counter: 'Nur aus der Nähe, holt hörbar aus.', color: '#d6409f' },
   glue: { name: 'Leimtube', tagline: 'Klebrige Pfütze: kaum Tempo, kein Sprung.', counter: 'Gut sichtbar, klebt auch dich fest. Rauspusten lassen hilft.', color: '#ad7f58' },
 };

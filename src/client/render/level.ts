@@ -141,7 +141,7 @@ function poster(d: Decoration): THREE.Mesh {
   c.fill();
   const lines = (d.text ?? '').split('\n');
   let size = 44;
-  const font = () => `800 ${size}px Inter, system-ui, sans-serif`;
+  const font = () => `400 ${size}px 'Lilita One', system-ui, sans-serif`;
   c.font = font();
   while (size > 12 && Math.max(...lines.map((l) => c.measureText(l).width)) > width - 60) {
     size -= 2;
@@ -246,7 +246,7 @@ export class Level {
       this.root.add(cup);
       this.coffee.push(cup);
     }
-    const mark = textTexture('?', { size: 96, color: '#ffffff', stroke: '#7a4b00', weight: 900 });
+    const mark = textTexture('?', { size: 96, color: '#ffffff', stroke: '#7a4b00' });
     for (const spot of map.mystery) {
       const cube = box(0.55, 0.55, 0.55, '#ffc53d');
       cube.material = mat('#ffc53d', '#6b4a00');

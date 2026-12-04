@@ -1,10 +1,10 @@
 import type { Balance } from '../shared/balance.ts';
-import { FIGURES, FIGURE_IDS, GADGETS, GADGET_IDS, TEAMS } from '../shared/content.ts';
+import { FIGURES, FIGURE_IDS, GADGETS, GADGET_IDS, PLAYER_COLORS, TEAMS } from '../shared/content.ts';
 import { MODE_NAMES } from '../shared/protocol.ts';
 import { EVENTS } from '../shared/events.ts';
 import { EFFECTS, EFFECT_IDS } from '../shared/powerups.ts';
 import type { FigureId, GadgetId } from '../shared/content.ts';
-import { portrait } from './render/portraits.ts';
+import { gadgetIcon, portrait } from './render/portraits.ts';
 import type { LobbyPlayer, Loadout, MatchSettings, MatchSnap, MugSnap, SelfState, ServerMessage, Team } from '../shared/protocol.ts';
 
 type LobbyMessage = Extract<ServerMessage, { t: 'lobby' }>;
@@ -21,6 +21,42 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text 
 
 function setText(node: HTMLElement, text: string): void {
   if (node.textContent !== text) node.textContent = text;
+}
+
+/** Round picture of a player: their figure in their colour. */
+function face(p: LobbyPlayer): HTMLElement {
+  const node = el('span', 'face');
+  node.style.setProperty('--c', p.color);
+  const img = el('img');
+  img.src = portrait(p.figure, p.color);
+  img.alt = '';
+  node.append(img);
+  return node;
+}
+
+const NICKNAMES = [
+  'Praktikant Pepe', 'Kaffee-Karin', 'Drucker-Dani', 'Chaos-Chris', 'Büro-Beni', 'Meeting-Mike', 'Excel-Eva',
+  'Pausen-Päde', 'Locher-Lea', 'Hauswart Hans', 'Bananen-Beat', 'Toner-Toni', 'Stempel-Steffi', 'Mensa-Micha',
+];
+
+const FREE_SPOTS = [[3, 5], [83, 4], [89, 42], [4, 44], [11, 74], [80, 72], [27, 3], [66, 86]] as const;
+
+/** Splits the logo into letters, so each can sit crooked and bob on its own. */
+function buildLogos(): void {
+  for (const logo of document.querySelectorAll('.logo')) {
+    let index = 0;
+    for (const word of logo.querySelectorAll('.word')) {
+      const letters = [...word.textContent!].map((letter) => {
+        const node = el('i', '', letter);
+        node.setAttribute('aria-hidden', 'true');
+        node.style.setProperty('--i', String(index));
+        node.style.setProperty('--tilt', `${[-7, 4, -3, 6, -5, 2][index % 6]}deg`);
+        index++;
+        return node;
+      });
+      word.replaceChildren(...letters);
+    }
+  }
 }
 
 const LIMITS = { rounds: [1, 10], winsNeeded: [1, 10], roundTime: [30, 300], bots: [0, 11] } as const;
@@ -59,6 +95,13 @@ export class Ui {
   private scoreKey = '';
   private peopleKey = '';
   private figureKey = '';
+  private avatarKey = '';
+  private standingKey = '';
+  private ceremonyKey = '';
+  /** Round whose confetti has already been thrown. */
+  private celebrated = '';
+  /** Players already in the list, so only newcomers drop in. */
+  private seen = new Set<number>();
   /** Golden mug state from the latest snapshot. */
   mug: MugSnap | null = null;
   /** Position of the slot machine while a mystery box is rolling. */
@@ -69,7 +112,13 @@ export class Ui {
   constructor(actions: UiActions, name: string, loadout: Loadout) {
     this.actions = actions;
     this.loadout = loadout;
+    buildLogos();
     $<HTMLInputElement>('name').value = name;
+    $('dice').addEventListener('click', () => {
+      const input = $<HTMLInputElement>('name');
+      const others = NICKNAMES.filter((n) => n !== input.value);
+      input.value = others[Math.floor(Math.random() * others.length)]!;
+    });
     $('join-form').addEventListener('submit', (e) => {
       e.preventDefault();
       const value = $<HTMLInputElement>('name').value.trim();
@@ -114,6 +163,38 @@ export class Ui {
     }
   }
 
+  /** Pictures need the models, which arrive after the interface is built. */
+  assetsReady(): void {
+    for (const img of document.querySelectorAll<HTMLImageElement>('[data-gadget] img')) {
+      img.src = gadgetIcon(img.parentElement!.dataset.gadget as GadgetId);
+    }
+    for (const layer of document.querySelectorAll('.floaties')) {
+      layer.replaceChildren(
+        ...FREE_SPOTS.map(([x, y], i) => {
+          const img = el('img');
+          img.src = gadgetIcon(GADGET_IDS[(i * 4) % GADGET_IDS.length]!);
+          img.alt = '';
+          img.style.left = `${x}%`;
+          img.style.top = `${y}%`;
+          img.style.setProperty('--time', `${3.5 + (i % 4) * 0.8}s`);
+          img.style.setProperty('--delay', `${-i * 0.9}s`);
+          img.style.setProperty('--from', `${i % 2 ? -22 : 14}deg`);
+          img.style.setProperty('--to', `${i % 2 ? 8 : -18}deg`);
+          return img;
+        }),
+      );
+    }
+    $('parade').replaceChildren(
+      ...FIGURE_IDS.map((id, i) => {
+        const img = el('img');
+        img.src = portrait(id, PLAYER_COLORS[i % PLAYER_COLORS.length]!);
+        img.alt = '';
+        img.style.setProperty('--i', String(i));
+        return img;
+      }),
+    );
+  }
+
   /** Portraits wear the own colour, so they follow it. */
   private renderFigures(): void {
     const me = this.player(this.myId);
@@ -132,9 +213,11 @@ export class Ui {
         const button = el('button');
         button.type = 'button';
         button.dataset.gadget = id;
-        const dot = el('i', 'dot');
-        dot.style.background = GADGETS[id].color;
-        button.append(dot, el('span', '', GADGETS[id].name), el('span', 'slot'));
+        button.title = GADGETS[id].tagline;
+        button.style.setProperty('--c', GADGETS[id].color);
+        const icon = el('img', 'icon');
+        icon.alt = '';
+        button.append(icon, el('span', 'label', GADGETS[id].name), el('span', 'slot'));
         button.onclick = () => this.pick(id);
         button.onmouseenter = () => this.describe(id);
         container.append(button);
@@ -193,6 +276,7 @@ export class Ui {
     if (which !== 'game') {
       $('menu').hidden = true;
       $('scoreboard').hidden = true;
+      this.endCeremony();
     }
   }
 
@@ -238,7 +322,7 @@ export class Ui {
       for (const button of stepper.querySelectorAll('button')) button.disabled = !host;
     }
     for (const node of document.querySelectorAll<HTMLElement>('[data-only]')) node.hidden = !node.dataset.only!.split(' ').includes(s.mode);
-    setText($('time-label'), s.mode === 'lms' ? 'Sekunden bis Feueralarm' : 'Rundenzeit (s)');
+    setText($('time-label'), s.mode === 'lms' ? '🚨 Sekunden bis Feueralarm' : '⏱️ Rundenzeit (s)');
     setText($('mode-help'), MODE_HELP[s.mode]);
     $('start').hidden = !host;
     $('host-hint').hidden = host;
@@ -248,7 +332,7 @@ export class Ui {
   private renderPeople(msg: LobbyMessage, host: boolean): void {
     $('moderation').hidden = !host;
     // Messages arrive every second during a match; rebuilding would swallow clicks.
-    const key = JSON.stringify([host, msg.phase, msg.bans, msg.players.map((p) => [p.id, p.name, p.color, p.connected, p.host, p.bannable])]);
+    const key = JSON.stringify([host, msg.phase, msg.bans, msg.settings.mode, msg.players.map((p) => [p.id, p.name, p.color, p.figure, p.team, p.connected, p.host, p.bannable])]);
     if (key === this.peopleKey) return;
     this.peopleKey = key;
 
@@ -261,11 +345,14 @@ export class Ui {
       return button;
     };
     const row = (p: LobbyPlayer, canKill: boolean) => {
-      const item = el('li', p.connected ? '' : 'offline');
-      const dot = el('i', 'dot');
-      dot.style.background = p.color;
-      item.append(dot, el('span', 'name', p.name));
-      if (p.host) item.append(el('span', 'tag', 'Host'));
+      const item = el('li', [p.connected ? '' : 'offline', p.id === this.myId ? 'me' : ''].join(' ').trim());
+      item.append(face(p), el('span', 'name', p.name));
+      if (msg.settings.mode === 'teams' && p.team >= 0) {
+        const tag = el('span', 'tag', TEAMS[p.team as 0 | 1].name);
+        tag.style.background = TEAMS[p.team as 0 | 1].tag;
+        item.append(tag);
+      }
+      if (p.host) item.append(el('span', 'tag crown', '👑 Host'));
       if (p.id === this.myId) item.append(el('span', 'tag', 'Du'));
       else if (host) {
         if (canKill) item.append(action('Killen', `${p.name} sofort ausschalten`, () => this.actions.kill(p.id), msg.phase === 'playing' && p.connected));
@@ -281,7 +368,16 @@ export class Ui {
         return item;
       });
 
-    $('player-list').replaceChildren(...msg.players.map((p) => row(p, false)));
+    $('player-list').replaceChildren(
+      ...msg.players.map((p) => {
+        const item = row(p, false);
+        if (!this.seen.has(p.id)) item.classList.add('new');
+        return item;
+      }),
+    );
+    this.seen = new Set(msg.players.map((p) => p.id));
+    const free = 12 - msg.players.length;
+    setText($('free-seats'), free > 0 ? `Noch ${free} ${free === 1 ? 'Platz' : 'Plätze'} frei. Schick den Link oben herum!` : 'Das Büro ist voll! 🎉');
     $('ban-list').replaceChildren(...banned());
     $('mod-list').replaceChildren(...(host ? msg.players.filter((p) => p.id !== this.myId).map((p) => row(p, true)) : []));
     $('mod-bans').replaceChildren(...banned());
@@ -305,21 +401,20 @@ export class Ui {
     setText($('round-label'), match.mode !== 'lms' ? `Runde ${match.round}/${match.totalRounds}` : `Runde ${match.round} · bis ${match.totalRounds} ${match.totalRounds === 1 ? 'Sieg' : 'Siege'}`);
 
     const me = this.player(this.myId);
-    if (match.teams && me && me.team >= 0) {
-      const [red, blue] = match.teams.score;
-      setText($('standing'), `Du bist Team ${TEAMS[me.team as 0 | 1].name} · Rot ${red} : ${blue} Blau · Du: ${me.score}`);
-    } else if (match.mode !== 'lms') {
-      const leader = [...players].sort((a, b) => b.score - a.score)[0];
-      setText($('standing'), me && leader ? `Du: ${me.score} · Führung: ${leader.name} ${leader.score}` : '');
-    } else {
-      setText($('standing'), me ? `Deine Rundensiege: ${me.wins}` : '');
-    }
+    this.standing(match, players, me);
 
     $('nerves').hidden = !self?.alive;
     $('gadgets').hidden = !self?.alive;
     if (self?.alive) {
       const ratio = self.nerves / balance.combat.maxNerves;
       setText($('nerves-value'), String(self.nerves));
+      setText($('nerves-face'), ratio > 0.75 ? '😎' : ratio > 0.5 ? '🙂' : ratio > 0.25 ? '😰' : '🥵');
+      if (me && `${me.figure} ${me.color}` !== this.avatarKey) {
+        this.avatarKey = `${me.figure} ${me.color}`;
+        const img = $<HTMLImageElement>('avatar');
+        img.src = portrait(me.figure, me.color);
+        img.parentElement!.style.setProperty('--c', me.color);
+      }
       $('nerves-fill').style.width = `${Math.max(0, Math.min(1, ratio)) * 100}%`;
       $('nerves').classList.toggle('low', ratio < 0.35);
       this.gadgetHud(self, balance);
@@ -352,6 +447,36 @@ export class Ui {
     return this.powerHud(self?.alive ? self.power : null, dt);
   }
 
+  /** Score chips below the clock. */
+  private standing(match: MatchSnap, players: LobbyPlayer[], me: LobbyPlayer | undefined): void {
+    type Chip = { className: string; label: string; value: number; color?: string; face?: LobbyPlayer };
+    const chips: Chip[] = [];
+    if (match.teams && me && me.team >= 0) {
+      for (const side of [0, 1] as const) chips.push({ className: 'team', label: TEAMS[side].name, value: match.teams.score[side], color: TEAMS[side].color });
+      chips.push({ className: 'me', label: `Du (Team ${TEAMS[me.team as 0 | 1].name})`, value: me.score, face: me });
+    } else if (match.mode !== 'lms') {
+      const leader = [...players].sort((a, b) => b.score - a.score)[0];
+      if (me && leader) {
+        chips.push({ className: 'me', label: 'Du', value: me.score, face: me });
+        chips.push({ className: '', label: `👑 ${leader.name}`, value: leader.score, face: leader });
+      }
+    } else if (me) {
+      chips.push({ className: 'text', label: 'Deine Rundensiege', value: me.wins });
+    }
+    const key = JSON.stringify(chips.map((c) => [c.className, c.label, c.value, c.face?.color, c.face?.figure]));
+    if (key === this.standingKey) return;
+    this.standingKey = key;
+    $('standing').replaceChildren(
+      ...chips.map((chip) => {
+        const node = el('span', `chip ${chip.className}`);
+        if (chip.color) node.style.setProperty('--c', chip.color);
+        if (chip.face) node.append(face(chip.face));
+        node.append(el('span', '', chip.label), ' ', el('b', '', String(chip.value)), ' ');
+        return node;
+      }),
+    );
+  }
+
   /** Slot machine while the box rolls, then the result with its remaining time. */
   private powerHud(power: SelfState['power'], dt: number): boolean {
     const card = $('power');
@@ -382,13 +507,19 @@ export class Ui {
     const container = $('gadgets');
     while (container.children.length < self.gadgets.length) {
       const card = el('div', 'gadget');
-      card.append(el('div', 'key'), el('div', 'name'), el('div', 'state'), el('i', 'cool'));
+      const icon = el('img');
+      icon.alt = '';
+      card.append(el('div', 'key'), icon, el('div', 'name'), el('div', 'state'), el('i', 'cool'));
       container.append(card);
     }
     self.gadgets.forEach((g, i) => {
       const card = container.children[i] as HTMLElement;
-      const [key, name, state, cool] = card.children as unknown as HTMLElement[];
+      const [key, icon, name, state, cool] = card.children as unknown as HTMLElement[];
       card.classList.toggle('active', self.slot === i);
+      if (card.dataset.icon !== g.id) {
+        card.dataset.icon = g.id;
+        (icon as HTMLImageElement).src = gadgetIcon(g.id);
+      }
       setText(key!, String(i + 1));
       setText(name!, GADGETS[g.id].name);
       const max = 'cooldown' in balance.gadgets[g.id] ? (balance.gadgets[g.id] as { cooldown: number }).cooldown : 1;
@@ -410,7 +541,13 @@ export class Ui {
   }
 
   banner(text: string, seconds = 1.6): void {
-    setText($('banner'), text);
+    const node = $('banner');
+    node.textContent = text;
+    node.classList.toggle('count', /^\d+$/.test(text));
+    // Restart the slam animation, also for the same text twice.
+    node.classList.remove('pop');
+    void node.offsetWidth;
+    node.classList.add('pop');
     this.bannerTimer = seconds;
   }
 
@@ -435,6 +572,7 @@ export class Ui {
     const name = (id: number) => el('b', '', this.player(id)?.name ?? '?');
     if (killer) item.append(name(killer), ` ${verb} `, name(victim));
     else item.append(name(victim), ` ${verb}`);
+    item.style.setProperty('--tilt', `${(Math.random() * 4 - 2).toFixed(1)}deg`);
     const list = $('feed');
     list.append(item);
     while (list.children.length > 5) list.firstElementChild!.remove();
@@ -448,6 +586,7 @@ export class Ui {
   scoreboard(show: boolean, match: MatchSnap): void {
     const board = $('scoreboard');
     board.hidden = !show;
+    this.confetti(match);
     if (!show || !this.lobby) return;
     const key = JSON.stringify([this.lobby.players, match.phase, match.round, match.winners, Math.ceil(match.timeLeft)]);
     if (key === this.scoreKey) return;
@@ -475,20 +614,108 @@ export class Ui {
 
     const order = [...this.lobby.players].sort((a, b) =>
       match.mode === 'lms' ? b.wins - a.wins || b.score - a.score : (match.teams ? a.team - b.team : 0) || b.score - a.score || b.kos - a.kos);
+    this.ceremony(match, order);
+    board.classList.toggle('crowded', match.phase === 'matchEnd' && order.length > 7);
     $('score-body').replaceChildren(
       ...order.map((p) => {
         const row = el('tr', [p.id === this.myId ? 'me' : '', match.winners.includes(p.id) && match.phase !== 'playing' ? 'winner' : ''].join(' ').trim());
-        const dotCell = el('td');
-        const dot = el('i', 'dot');
-        dot.style.background = p.color;
-        dotCell.append(dot);
+        const faceCell = el('td');
+        faceCell.append(face(p));
         row.append(
-          dotCell,
+          faceCell,
           el('td', '', p.connected ? p.name : `${p.name} (weg)`),
           ...[p.score, p.kos, p.deaths, p.wins, p.bot ? 'Bot' : `${p.ping} ms`].map((v) => el('td', '', String(v))),
         );
         return row;
       }),
     );
+  }
+
+  /** Podium and silly awards once the match is over. */
+  private ceremony(match: MatchSnap, order: LobbyPlayer[]): void {
+    const podium = $('podium');
+    const awards = $('awards');
+    if (match.phase !== 'matchEnd') {
+      podium.hidden = awards.hidden = true;
+      this.ceremonyKey = '';
+      return;
+    }
+    podium.hidden = awards.hidden = false;
+    // Rebuilding would restart the animations, so only do it when something changed.
+    const key = JSON.stringify([match.winners, order.map((p) => [p.id, p.score, p.kos, p.deaths, p.wins])]);
+    if (key === this.ceremonyKey) return;
+    this.ceremonyKey = key;
+
+    const won = (p: LobbyPlayer) => (match.winners.includes(p.id) ? 1 : 0);
+    const ranked = [...order].sort((a, b) => won(b) - won(a) || (match.mode === 'lms' ? b.wins - a.wins : 0) || b.score - a.score || b.kos - a.kos);
+    const places = [
+      { rank: '1', height: 52, tone: '#ffd23f', wait: 0.45 },
+      { rank: '2', height: 40, tone: '#d9d4e6', wait: 0.2 },
+      { rank: '3', height: 31, tone: '#ff8a3d', wait: 0 },
+    ];
+    // Second, first, third: the winner stands in the middle.
+    podium.replaceChildren(
+      ...[1, 0, 2].filter((i) => ranked[i]).map((i) => {
+        const p = ranked[i]!;
+        const place = places[i]!;
+        const node = el('div', 'place');
+        node.style.setProperty('--height', `${place.height}px`);
+        node.style.setProperty('--tone', place.tone);
+        node.style.setProperty('--wait', `${place.wait}s`);
+        const img = el('img');
+        img.src = portrait(p.figure, p.color);
+        img.alt = '';
+        node.append(img, el('span', 'name', p.name), el('div', 'step', place.rank));
+        return node;
+      }),
+    );
+
+    const list: HTMLElement[] = [];
+    const award = (title: string, p: LobbyPlayer, detail: string) => {
+      const item = el('li');
+      item.append(el('b', '', title), `${p.name} · ${detail}`);
+      list.push(item);
+    };
+    if (order.length > 1) {
+      const rambo = [...order].sort((a, b) => b.kos - a.kos)[0]!;
+      const flyer = [...order].sort((a, b) => b.deaths - a.deaths)[0]!;
+      const tough = [...order].sort((a, b) => a.deaths - b.deaths || b.score - a.score)[0]!;
+      const peaceful = order.filter((p) => p.kos === 0).sort((a, b) => b.deaths - a.deaths)[0];
+      if (rambo.kos > 0) award('🥊 Büro-Rambo', rambo, `${rambo.kos} K.O.`);
+      if (flyer.deaths > 0) award('✈️ Vielflieger', flyer, `${flyer.deaths}× ausgeschieden`);
+      if (tough.deaths < flyer.deaths) award('🛡️ Unkaputtbar', tough, tough.deaths ? `nur ${tough.deaths}× ausgeschieden` : 'nie ausgeschieden');
+      if (peaceful) award('🕊️ Friedenspreis', peaceful, 'kein einziges K.O.');
+    }
+    awards.replaceChildren(...list);
+  }
+
+  /** Paper rain, thrown once when a round or the match ends. */
+  private confetti(match: MatchSnap): void {
+    if (match.phase !== 'roundEnd' && match.phase !== 'matchEnd') {
+      this.endCeremony();
+      return;
+    }
+    const key = `${match.phase} ${match.round}`;
+    if (key === this.celebrated) return;
+    this.celebrated = key;
+    const colors = ['#ffd23f', '#ff5fa2', '#35c4ff', '#5fdd6a', '#7c4dff', '#ff8a3d'];
+    $('confetti').replaceChildren(
+      ...Array.from({ length: match.phase === 'matchEnd' ? 140 : 50 }, (_, i) => {
+        const piece = el('i');
+        piece.style.left = `${Math.random() * 100}%`;
+        piece.style.background = colors[i % colors.length]!;
+        piece.style.setProperty('--time', `${2.2 + Math.random() * 2.2}s`);
+        piece.style.setProperty('--delay', `${Math.random() * (match.phase === 'matchEnd' ? 2.5 : 0.6)}s`);
+        piece.style.setProperty('--drift', `${Math.round(Math.random() * 240 - 120)}px`);
+        piece.style.setProperty('--spin', `${Math.round(Math.random() * 1440 - 720)}deg`);
+        return piece;
+      }),
+    );
+  }
+
+  private endCeremony(): void {
+    if (!this.celebrated) return;
+    this.celebrated = '';
+    $('confetti').replaceChildren();
   }
 }

@@ -42,9 +42,12 @@ async function assets() {
   await copyFile(join(root, 'assets/models.bin'), join(dist, 'client/models.bin'));
   // Makes dist/ portable on its own; config/balance.json still wins when present.
   await copyFile(join(root, 'config/balance.json'), join(dist, 'balance.json'));
-  const fonts = join(root, 'node_modules/@fontsource-variable/inter/files');
-  for (const file of ['inter-latin-wght-normal.woff2', 'inter-latin-ext-wght-normal.woff2']) {
-    await copyFile(join(fonts, file), join(dist, 'client/fonts', file));
+  const fonts = {
+    '@fontsource/lilita-one': ['lilita-one-latin-400-normal.woff2', 'lilita-one-latin-ext-400-normal.woff2'],
+    '@fontsource-variable/nunito': ['nunito-latin-wght-normal.woff2', 'nunito-latin-ext-wght-normal.woff2'],
+  };
+  for (const [name, files] of Object.entries(fonts)) {
+    for (const file of files) await copyFile(join(root, 'node_modules', name, 'files', file), join(dist, 'client/fonts', file));
   }
 }
 

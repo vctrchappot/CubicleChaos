@@ -135,6 +135,9 @@ export class Audio {
       case 'ko': this.tone(o, 'square', 523, 523, 0.1, 0.18); this.tone(o, 'square', 659, 659, 0.1, 0.18, 0.09); this.tone(o, 'square', 1047, 1047, 0.22, 0.18, 0.18); break;
       case 'koed': this.tone(o, 'sawtooth', 330, 300, 0.22, 0.2); this.tone(o, 'sawtooth', 262, 160, 0.55, 0.22, 0.24); break;
       case 'spawn': this.tone(o, 'sine', 300, 900, 0.25, 0.15); break;
+      case 'uihover': this.tone(o, 'sine', 720 * jitter, 880 * jitter, 0.04, 0.05); break;
+      case 'uiclick': this.tone(o, 'sine', 320 * jitter, 760 * jitter, 0.09, 0.2); this.tone(o, 'triangle', 1500, 900, 0.04, 0.06); break;
+      case 'join': this.tone(o, 'triangle', 523, 523, 0.1, 0.2); this.tone(o, 'triangle', 784, 880, 0.18, 0.2, 0.09); break;
       case 'beep': this.tone(o, 'sine', 600, 600, 0.12, 0.3); break;
       case 'go': this.tone(o, 'sine', 1200, 1200, 0.35, 0.35); break;
       case 'roundend': for (const [i, f] of [392, 523, 659, 784].entries()) this.tone(o, 'triangle', f, f, 0.3, 0.25, i * 0.11); break;
