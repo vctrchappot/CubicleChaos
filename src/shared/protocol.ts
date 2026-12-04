@@ -5,12 +5,14 @@ import type { V3 } from './math.ts';
 import type { MoveState } from './movement.ts';
 import type { EffectId } from './powerups.ts';
 
-export const PROTOCOL_VERSION = 8;
+export const PROTOCOL_VERSION = 9;
 export const TICK_RATE = 60;
 export const TICK = 1 / TICK_RATE;
 /** Snapshots are sent every n-th simulation tick. */
 export const SNAPSHOT_EVERY = 2;
 export const MAX_PLAYERS = 12;
+/** Longest chat message, in characters. */
+export const CHAT_LENGTH = 140;
 
 export const MODE_IDS = ['ffa', 'lms', 'teams', 'mug', 'chair', 'deadline', 'ball', 'ladder', 'shuffle'] as const;
 export type ModeId = (typeof MODE_IDS)[number];
@@ -75,7 +77,8 @@ export type ClientMessage =
   | { t: 'kill'; id: number }
   | { t: 'ban'; id: number }
   | { t: 'unban'; ban: number }
-  | { t: 'ping'; ts: number; rtt?: number };
+  | { t: 'ping'; ts: number; rtt?: number }
+  | { t: 'chat'; text: string };
 
 export interface LobbyPlayer {
   id: number;
@@ -159,7 +162,7 @@ export interface PlayerSnap {
 /** id, x, y, z, qx, qy, qz, qw */
 export type PropSnap = [number, number, number, number, number, number, number, number];
 
-export type ItemKind = 'fist' | 'plunger' | 'banana' | 'pad' | 'puddle' | 'stamp' | 'glueshot' | 'glue';
+export type ItemKind = 'fist' | 'plunger' | 'banana' | 'pad' | 'puddle' | 'stamp' | 'glueshot' | 'glue' | 'cake' | 'chicken';
 
 export interface ItemSnap {
   id: number;
@@ -257,6 +260,10 @@ export type HitSource = GadgetId | 'shove' | 'prop' | 'explosion' | 'bowling' | 
 export type GameEvent =
   | { k: 'ladder'; id: number; step: number; up: boolean }
   | { k: 'tool'; tool: GadgetId }
+  /** A cake burst; `faces` are the players who got cream in theirs. */
+  | { k: 'splat'; pos: V3; faces: number[]; time: number }
+  /** A rubber chicken bounced off something. */
+  | { k: 'cluck'; pos: V3 }
   | { k: 'hit'; target: number; attacker: number; source: HitSource; damage: number; pos: V3; ragdoll: boolean }
   | { k: 'ko'; victim: number; killer: number; source: HitSource; ringout: boolean }
   | { k: 'use'; id: number; gadget: GadgetId | 'shove' | 'throw' | 'grab'; pos: V3; dir: V3; end?: V3 }
@@ -295,5 +302,7 @@ export type ServerMessage =
   | { t: 'world'; mapId: string; props: { id: number; type: string; s: PropSnap }[]; broken: number[] }
   | Snapshot
   | { t: 'pong'; ts: number; time: number }
+  /** `old`: said before this player arrived. */
+  | { t: 'chat'; id: number; name: string; color: string; text: string; old?: boolean }
   /** `replaced`: another tab of the same browser took over the seat. */
   | { t: 'error'; message: string; fatal: boolean; replaced?: boolean };

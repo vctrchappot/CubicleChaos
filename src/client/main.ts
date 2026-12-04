@@ -1,4 +1,5 @@
 import { Audio } from './audio.ts';
+import { Chat } from './chat.ts';
 import { Input } from './input.ts';
 import { Net } from './net.ts';
 import { loadModels } from './render/assets.ts';
@@ -16,6 +17,8 @@ audio.setMusicVolume(prefs.music);
 audio.music('lobby');
 
 let net: Net | null = null;
+const chat = new Chat(input, (text) => net?.send({ t: 'chat', text }));
+input.onChat = () => chat.open();
 let session: Session | null = null;
 /** Players seen in the lobby, to greet newcomers with a sound. */
 let crowd = 0;
@@ -82,8 +85,16 @@ function connect(): void {
             input.enabled = false;
             input.unlock();
             ui.connection(true);
+            chat.clear();
             ui.screen('join');
           }
+          return;
+        }
+        // The server repeats what was said after every (re)connect.
+        if (msg.t === 'welcome') chat.clear();
+        if (msg.t === 'chat') {
+          chat.add(msg);
+          if (!msg.old) audio.play('tick');
           return;
         }
         session?.handle(msg);

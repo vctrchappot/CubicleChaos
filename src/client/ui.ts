@@ -666,6 +666,27 @@ export class Ui {
     this.myVote = option;
   }
 
+  /** A cake in the face: blobs of cream that slide away. */
+  cream(seconds: number): void {
+    const node = $('cream');
+    node.replaceChildren(
+      ...Array.from({ length: 14 }, (_, i) => {
+        const blob = el('i');
+        // Mostly around the middle, where it is in the way.
+        blob.style.left = `${12 + Math.random() * 62}%`;
+        blob.style.top = `${6 + Math.random() * 58}%`;
+        blob.style.setProperty('--size', `${10 + Math.random() * (i < 4 ? 26 : 14)}vmin`);
+        blob.style.rotate = `${Math.random() * 360}deg`;
+        return blob;
+      }),
+    );
+    node.style.setProperty('--time', `${seconds}s`);
+    // Restarts the fade when a second cake arrives.
+    node.classList.remove('show');
+    void node.offsetWidth;
+    node.classList.add('show');
+  }
+
   /** Big news about somebody's knock-outs. */
   announce(title: string, detail: string, mine: boolean): void {
     const node = $('announce');
@@ -778,6 +799,8 @@ export class Ui {
   private ceremony(match: MatchSnap, order: LobbyPlayer[]): void {
     const podium = $('podium');
     const awards = $('awards');
+    // The logo only crowns the final ceremony, not the quick look with Tab.
+    $('score-logo').hidden = match.phase !== 'matchEnd';
     if (match.phase !== 'matchEnd') {
       podium.hidden = awards.hidden = true;
       this.ceremonyKey = '';

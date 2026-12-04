@@ -35,6 +35,9 @@ export class Input {
   onEmote: (index: number) => void = () => {};
   /** Right click or F, for whoever has nobody to shove any more. */
   onShove: () => void = () => {};
+  /** Enter, to start writing a chat message. */
+  onChat: () => void = () => {};
+  private writing = false;
   /** Number keys 1 to 3. Returns true when they were used for something else, such as a vote. */
   onNumber: (index: number) => boolean = () => false;
   enabled = false;
@@ -46,7 +49,13 @@ export class Input {
     this.canvas = canvas;
 
     window.addEventListener('keydown', (e) => {
-      if (!this.enabled) return;
+      // While writing, every key belongs to the text field.
+      if (!this.enabled || this.writing) return;
+      if ((e.code === 'Enter' || e.code === 'NumpadEnter') && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLButtonElement)) {
+        e.preventDefault();
+        this.onChat();
+        return;
+      }
       if (e.code === 'Tab') {
         e.preventDefault();
         this.scoreboard = true;
@@ -77,6 +86,11 @@ export class Input {
     });
     window.addEventListener('mousedown', (e) => {
       if (!this.enabled) return;
+      if (this.writing) {
+        // Clicking must neither fire nor take the cursor out of the field.
+        e.preventDefault();
+        return;
+      }
       if (!this.locked) {
         if (e.target === canvas) this.lock();
         return;
@@ -92,7 +106,7 @@ export class Input {
       if (e.button === 2) this.held &= ~Button.Shove;
     });
     window.addEventListener('wheel', () => {
-      if (this.enabled && this.locked) this.slot = 1 - this.slot;
+      if (this.enabled && this.locked && !this.writing) this.slot = 1 - this.slot;
     }, { passive: true });
     window.addEventListener('mousemove', (e) => {
       if (!this.enabled || !this.locked) return;
@@ -131,6 +145,12 @@ export class Input {
 
   unlock(): void {
     if (this.locked) document.exitPointerLock();
+  }
+
+  /** Lets go of all keys, so nobody keeps running while typing. */
+  typing(on: boolean): void {
+    this.writing = on;
+    if (on) this.clear();
   }
 
   clear(): void {

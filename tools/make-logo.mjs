@@ -1,5 +1,6 @@
 // Draws the logo: assets/logo.svg (full emblem), assets/logo-wide.svg (one line, for headers)
 // and assets/icon.svg (browser tab). The game font is embedded, so each file stands on its own.
+// favicon.ico and apple-touch-icon.png are snapshots of icon.svg: renew them after changing it.
 //   node tools/make-logo.mjs
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -168,10 +169,18 @@ ${right.body}
 `);
 
 // ---------- Browser tab ----------
-const icon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+// The two C of the name in the colours of the lettering. Drawn as strokes instead of
+// text, so they stay sharp and readable down to 16 pixels.
+const letter = (x, y, turn, color) => {
+  const arc = `M30 -34 A46 46 0 1 0 30 34`;
+  const stroke = (paint, width, extra = '') => `<path d="${arc}" fill="none" stroke="${paint}" stroke-width="${width}" stroke-linecap="round"${extra}/>`;
+  return group(x, y, turn, 1, stroke(INK, 56, ' transform="translate(0 9)"') + stroke(INK, 56) + stroke(color, 30));
+};
+const icon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
 <rect x="4" y="4" width="248" height="248" rx="56" fill="${PURPLE}" stroke="${INK}" stroke-width="8"/>
-<polygon points="${burst(132, 128, 118, 118, 11, 0.7, -1.4)}" fill="${YELLOW}" ${line()}/>
-${group(114, 134, -24, 1.28, glove.replace(/<path d="M-200[^>]*\/>\s*/g, ''))}
+<polygon points="${burst(128, 128, 120, 120, 11, 0.76, -1.4)}" fill="${PINK}" ${line()}/>
+${letter(98, 108, -10, WHITE)}
+${letter(160, 146, 8, YELLOW)}
 </svg>
 `;
 

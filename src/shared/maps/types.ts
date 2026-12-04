@@ -50,7 +50,7 @@ export interface Waypoint extends V3 {
 }
 
 export interface Decoration {
-  kind: 'lamp' | 'sign' | 'whiteboard' | 'model' | 'hoop' | 'city' | 'poster' | 'beam' | 'duct' | 'pit' | 'reactor' | 'space' | 'site';
+  kind: 'lamp' | 'sign' | 'whiteboard' | 'model' | 'hoop' | 'city' | 'poster' | 'beam' | 'duct' | 'pit' | 'reactor' | 'space' | 'site' | 'logo';
   x: number; y: number; z: number;
   w?: number; h?: number; d?: number;
   /** Facing. For signs 0 faces +Z; for models 0 keeps the imported orientation. */

@@ -55,6 +55,11 @@ export class MapBuilder {
     this.map.decorations.push({ kind: 'poster', x, y, z, yaw, text, color, w, h });
   }
 
+  /** The game's logo as a big poster on a wall; yaw 0 faces +Z. */
+  logo(x: number, y: number, z: number, yaw: number, w = 2): void {
+    this.map.decorations.push({ kind: 'logo', x, y, z, yaw, w });
+  }
+
   /** A run of identical cabinets that fills one collision box, with a worktop on top. */
   cabinets(model: string, x0: number, x1: number, top: number, z0: number, z1: number, yaw = 0): void {
     this.box('counter', x0, x1, 0, top - 0.06, z0, z1).hidden = true;

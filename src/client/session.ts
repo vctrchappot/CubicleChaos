@@ -32,13 +32,14 @@ const KO_VERBS: Record<string, string> = {
   shove: 'hat weggeschubst:', prop: 'hat mit Büromaterial erledigt:', explosion: 'hat gesprengt:', bowling: 'hat umgekegelt:',
   fall: 'hat fliegen lassen:', impact: 'hat plattgemacht:', drain: 'hat ausgesessen:', slide: 'hat umgegrätscht:',
   bounds: 'hat rausbefördert:', stamp: 'hat strafversetzt:', hammer: 'hat plattgequietscht:', airlock: 'hat ins All befördert:', crane: 'hat vor den Kran befördert:',
+  confetti: 'hat weggefeiert:', cake: 'hat eingetortet:', chicken: 'hat begackert:',
 };
 const SELF_VERBS: Record<string, string> = {
   fall: 'ist abgestürzt', bounds: 'hat sich aus dem Staub gemacht', impact: 'hat sich selbst erledigt', explosion: 'hat sich gesprengt', drain: 'hat den Feueralarm verschlafen', host: 'wurde vom Host erledigt', deadline: 'hat die Deadline verpasst', airlock: 'wurde ins All gesaugt', crane: 'stand im Weg des Krans',
 };
 const HIT_WORDS: Record<string, [string, string]> = {
   boxer: ['POW!', '#ff6b6f'], prop: ['KLONK!', '#ffd53d'], shove: ['KLATSCH!', '#ffffff'], bowling: ['STRIKE!', '#7cf2e0'],
-  extinguisher: ['PFFFT!', '#ffffff'], plunger: ['PLOPP!', '#6cc4ff'], slide: ['GRÄTSCH!', '#ffffff'], taser: ['ZAPP!', '#ffe94a'], hammer: ['QUIETSCH!', '#ff9ad5'], crane: ['WUMMS!', '#ffc53d'],
+  extinguisher: ['PFFFT!', '#ffffff'], plunger: ['PLOPP!', '#6cc4ff'], slide: ['GRÄTSCH!', '#ffffff'], taser: ['ZAPP!', '#ffe94a'], hammer: ['QUIETSCH!', '#ff9ad5'], crane: ['WUMMS!', '#ffc53d'], confetti: ['TADAA!', '#ff7ac6'], cake: ['MATSCH!', '#fff3d6'], chicken: ['GACK!', '#ffe066'],
 };
 
 /** Banner, spoken words and small print of an announcement. */
@@ -309,7 +310,7 @@ export class Session {
       case 'use': {
         const own = mine(e.id);
         const sounds: Partial<Record<string, string>> = {
-          boxer: 'boxer', extinguisher: 'extinguisher', banana: 'banana', pad: 'pad', plunger: 'plunger', gravity: 'gravity', stamp: 'stamp', hammer: 'shove', glue: 'glue', shove: 'shove', throw: 'throw', grab: 'grab',
+          boxer: 'boxer', extinguisher: 'extinguisher', banana: 'banana', pad: 'pad', plunger: 'plunger', gravity: 'gravity', stamp: 'stamp', hammer: 'shove', glue: 'glue', confetti: 'confetti', cake: 'cake', chicken: 'chicken', shove: 'shove', throw: 'throw', grab: 'grab',
         };
         const sound = e.gadget === 'taser' ? (e.end ? 'zap' : undefined) : sounds[e.gadget];
         if (sound) this.audio.play(sound, own ? undefined : e.pos);
@@ -317,6 +318,7 @@ export class Session {
           if (e.gadget === 'shove') this.viewModel.shove();
           else if (e.gadget !== 'grab') this.viewModel.fire(e.gadget === 'banana' || e.gadget === 'pad' || e.gadget === 'glue' ? 0.6 : 1);
           if (e.gadget === 'boxer' || e.gadget === 'extinguisher') this.effects.shake(0.12);
+          if (e.gadget === 'confetti') this.effects.shake(0.28);
         }
         if (e.gadget === 'taser' && e.end) {
           // Our own bolt starts at the gadget on screen rather than between the eyes.
@@ -324,6 +326,10 @@ export class Session {
           this.effects.zap(from, e.end);
         } else if (e.gadget === 'extinguisher') {
           this.effects.burst(e.pos, { count: 80, colors: ['#ffffff', '#e8f6ff'], speed: 11, size: 0.07, life: 0.75, gravity: -0.6, drag: 3.2, grow: 2.6, dir: e.dir, spread: 0.42, soft: true });
+        } else if (e.gadget === 'confetti') {
+          const colors = ['#ff5fa2', '#ffd23f', '#35c4ff', '#5fdd6a', '#7c4dff', '#ffffff'];
+          this.effects.burst(e.pos, { count: 130, colors, speed: 15, size: 0.09, life: 1.2, gravity: 9, drag: 3, dir: e.dir, spread: 0.45 });
+          this.effects.burst(e.pos, { count: 20, colors: ['#ffffff'], speed: 5, size: 0.08, life: 0.35, grow: 2.5, dir: e.dir, spread: 0.3, soft: true });
         } else if (e.gadget === 'shove' && !own) {
           this.effects.burst({ x: e.pos.x + e.dir.x, y: e.pos.y + e.dir.y, z: e.pos.z + e.dir.z }, { count: 6, colors: ['#ffffff'], speed: 2, size: 0.07, life: 0.25 });
         }
@@ -482,6 +488,16 @@ export class Session {
       case 'tool':
         this.ui.announce('WERKZEUGWECHSEL!', `Jetzt für alle: ${GADGETS[e.tool].name}`, false);
         this.audio.play('swap');
+        break;
+      case 'splat':
+        this.effects.burst(e.pos, { count: 70, colors: ['#fff7e3', '#ffffff', '#ffd9e6', '#ff6b8f'], speed: 8, size: 0.13, life: 0.8, gravity: 14, drag: 1.5 });
+        this.effects.word('MATSCH!', e.pos, '#fff3d6', 1.1);
+        this.audio.play('splat', e.pos);
+        if (e.faces.includes(this.myId)) this.ui.cream(e.time);
+        break;
+      case 'cluck':
+        this.effects.burst(e.pos, { count: 10, colors: ['#ffffff', '#ffe066'], speed: 3, size: 0.09, life: 0.5, gravity: 4 });
+        this.audio.play('cluck', e.pos);
         break;
       case 'haunt':
         this.effects.burst(e.pos, { count: 22, colors: ['#d6b3f2', '#ffffff'], speed: 3, size: 0.12, life: 0.7, gravity: -2, soft: true });
@@ -876,6 +892,11 @@ export class Session {
       model.rotateZ(this.time * 12);
     } else if (item.k === 'fist' && speed > 0.1) {
       model.lookAt(model.position.x - item.v[0], model.position.y - item.v[1], model.position.z - item.v[2]);
+    } else if (item.k === 'chicken' && speed > 0.1) {
+      model.lookAt(model.position.x - item.v[0], model.position.y - item.v[1], model.position.z - item.v[2]);
+      model.rotateZ(Math.sin(this.time * 18 + item.id) * 0.35);
+    } else if (item.k === 'cake') {
+      model.rotation.set(this.time * 5, item.id, this.time * 3);
     } else if (item.k === 'banana') {
       if (speed > 0.5) model.rotation.y += 0.25;
     } else if (item.k === 'pad') {

@@ -241,6 +241,31 @@ button.danger { background: var(--red); color: var(--white); }
 .people button, .bans button { padding: 0 7px; font-size: 11.5px; border-width: 2px; border-radius: 9px; box-shadow: 0 2px 0 var(--ink); }
 .tag { font-size: 11px; font-weight: 900; border: 2px solid var(--ink); background: var(--blue); border-radius: 7px; padding: 0 6px; }
 .tag.crown { background: var(--yellow); }
+/* Chat: in the lobby below the players, in the match at the left edge. */
+.chat-log { list-style: none; overflow-wrap: anywhere; user-select: text; }
+.chat-log b { color: var(--ink); background: var(--c); border: 2px solid var(--ink); border-radius: 7px; padding: 0 5px; margin-right: 3px; font-size: 11.5px; text-shadow: none; -webkit-text-stroke: 0; }
+.chat-form { display: flex; gap: 6px; }
+.chat-form input { flex: 1; min-width: 0; border: var(--line); border-radius: 12px; padding: 6px 10px; font: 800 14px 'Nunito', system-ui, sans-serif; background: var(--white); color: var(--ink); user-select: text; }
+.chat-form button { padding: 0 11px; border-width: 2.5px; box-shadow: 0 3px 0 var(--ink); }
+#players-card { display: flex; flex-direction: column; }
+.chat-box { margin-top: auto; padding-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+#chat-lobby-log { height: 116px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+#chat-hud { position: absolute; left: 18px; bottom: 118px; width: min(380px, 44vw); display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
+#chat-hud-log { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
+#chat-hud-log li { padding: 2px 8px 3px 4px; background: rgba(34, 26, 58, 0.72); color: var(--white); border-radius: 10px; animation: chatfade 9s forwards; }
+#chat-hud-log li.old { animation: none; opacity: 0; }
+#chat-hud.typing #chat-hud-log li { animation: none; opacity: 1; }
+#chat-hud-form { pointer-events: auto; }
+@keyframes chatfade { 0%, 88% { opacity: 1; } 100% { opacity: 0; } }
+
+/* Cake in the face. */
+#cream { position: absolute; inset: 0; pointer-events: none; opacity: 0; overflow: hidden; }
+#cream.show { animation: creamoff var(--time) ease-in forwards; }
+#cream i { position: absolute; width: var(--size); height: var(--size); background: radial-gradient(circle at 38% 35%, #ffffff, #fff3d6 62%, #f4ddb0); border-radius: 46% 54% 40% 60% / 55% 45% 58% 42%; box-shadow: calc(var(--size) * 0.42) calc(var(--size) * 0.3) 0 calc(var(--size) * -0.33) #fff3d6, calc(var(--size) * -0.36) calc(var(--size) * 0.4) 0 calc(var(--size) * -0.38) #ffffff; }
+#cream.show i { animation: creamslide var(--time) ease-in forwards; }
+@keyframes creamoff { 0%, 60% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes creamslide { 0% { scale: 0.3; translate: 0 0; } 8% { scale: 1.12; } 14% { scale: 1; } 100% { translate: 0 12vh; } }
+
 #free-seats {
   margin-top: 12px;
   padding: 12px;
@@ -304,7 +329,7 @@ button.danger { background: var(--red); color: var(--white); }
 #figures span { font-size: 10.5px; line-height: 1.1; text-align: center; max-width: 100%; hyphens: manual; }
 
 /* Gadgets. */
-.loadout { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.loadout { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 7px; }
 .loadout button {
   position: relative;
   display: flex;
@@ -348,6 +373,7 @@ button.danger { background: var(--red); color: var(--white); }
 /* ---------- Pause menu ---------- */
 .menu-card { width: min(640px, 100%); animation: dropin 0.35s var(--bouncy); }
 .menu-card .title { font-size: 36px; justify-content: center; }
+.menu-logo { display: block; height: 52px; max-width: 100%; margin: 0 auto 6px; object-fit: contain; }
 .menu-card .compact button .label { font-size: 10px; }
 /* Up to eleven players have to fit into the pause menu. */
 #mod-list { gap: 6px; }
@@ -533,6 +559,7 @@ button.danger { background: var(--red); color: var(--white); }
 /* ---------- Scoreboard and award ceremony ---------- */
 #scoreboard { position: fixed; inset: 0; display: flex; pointer-events: none; z-index: 10; padding: 14px; }
 #scoreboard .panel { margin: auto; width: min(780px, 100%); max-height: 100%; overflow: hidden; animation: dropin 0.4s var(--bouncy); }
+#score-logo { display: block; height: 46px; max-width: 100%; margin: 0 auto 4px; object-fit: contain; }
 #score-title { font-size: 32px; justify-content: center; text-align: center; margin-bottom: 0; }
 #score-sub { text-align: center; color: var(--muted); margin-bottom: 6px; }
 #podium { display: flex; justify-content: center; align-items: flex-end; gap: 10px; margin-bottom: 9px; }
@@ -568,6 +595,7 @@ tr.winner td:nth-child(2)::after { content: ' 👑'; }
   background: var(--red); color: var(--white); font: 400 19px/1.3 var(--display); padding: 8px 20px;
   border: var(--line); border-radius: 999px; box-shadow: 0 5px 0 var(--ink);
 }
+#connection:not([hidden]) { display: flex; align-items: center; gap: 10px; }
 
 @media (max-width: 900px), (max-height: 600px) {
   .avatar { display: none; }
@@ -579,7 +607,7 @@ tr.winner td:nth-child(2)::after { content: ' 👑'; }
 
 /* Low windows: the ceremony gives up its decoration before the table gets cut off. */
 @media (max-height: 740px) {
-  #scoreboard.crowded #podium { display: none !important; }
+  #scoreboard.crowded #podium, #scoreboard.crowded #score-logo { display: none !important; }
   #scoreboard #score-title { font-size: 26px; }
 }
 

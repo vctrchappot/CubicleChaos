@@ -143,6 +143,22 @@ function applyFriction(s: MoveState, friction: number, dt: number): void {
   s.vz *= factor;
 }
 
+/**
+ * Shoes on the floor: eats the momentum nobody is asking for any more, i.e. all of
+ * it after letting go and the old direction's after turning. Being thrown (stun, or
+ * faster than anyone can run) stays slippery, so knock-backs carry as before.
+ */
+function applyGrip(s: MoveState, wx: number, wz: number, grip: number, dt: number): void {
+  const along = Math.max(0, s.vx * wx + s.vz * wz);
+  const x = s.vx - wx * along;
+  const z = s.vz - wz * along;
+  const rest = Math.hypot(x, z);
+  if (rest < 1e-4) return;
+  const lost = Math.min(1, (Math.max(rest, 2) * grip * dt) / rest);
+  s.vx -= x * lost;
+  s.vz -= z * lost;
+}
+
 export function stepMovement(
   s: MoveState,
   buttons: number,
@@ -213,6 +229,7 @@ export function stepMovement(
       accelerate(s, wx, wz, wishSpeed, 1.5, dt);
     } else {
       const stunned = s.stun > 0;
+      if (!stunned && horizontal <= cfg.sprintSpeed * env.speedMul + 0.5) applyGrip(s, wx, wz, cfg.grip, dt);
       applyFriction(s, stunned ? cfg.stunFriction : cfg.friction, dt);
       accelerate(s, wx, wz, wishSpeed, stunned ? cfg.groundAccel * 0.25 : cfg.groundAccel, dt);
     }

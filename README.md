@@ -5,7 +5,7 @@
 Ein physikbasiertes Slapstick-Multiplayer-Spiel in der Ich-Perspektive für das lokale Netzwerk.
 Zwei bis zwölf Kolleginnen und Kollegen jagen sich durch ein Bürohochhaus, ein Schulhaus, eine
 Raumstation und eine Baustelle: mit
-Faustwerfer, Taser, Laubbläser, Bananenschalen und allem, was nicht festgeschraubt ist.
+Faustwerfer, Taser, Konfettikanone, Hühnerschleuder, Bananenschalen und allem, was nicht festgeschraubt ist.
 
 Keine Konten, keine Cloud, keine Installation für Mitspielende: Eine Person startet den Server,
 alle anderen öffnen eine Adresse im Browser.
@@ -114,7 +114,8 @@ Vor jeder Runde erklärt eine kurze Karte in einem Satz, was zu tun ist.
 | `1`, `2`, `Q`, Mausrad | Gadget wechseln; während der Abstimmung wählen `1`–`3` |
 | `3`, `4`, `5` | Emotes: Tanzen, Winken, Auslachen |
 | `Tab` | Punktestand |
-| `Esc` | Menü |
+| `Enter` | Chat: Nachricht schreiben, senden |
+| `Esc` | Menü; schliesst auch die Chatzeile |
 
 `C` ist zum Ducken empfohlen: `Ctrl + W` schliesst in manchen Browsern den Tab.
 
@@ -152,9 +153,16 @@ selbst angreift.
 | Versetzungsstempel | tauscht Platz und Schwung mit der getroffenen Person, auch im freien Fall | sichtbares Projektil, kein Schaden |
 | Quietschhammer | wirft alles um, was nah davorsteht | nur Nahkampf, holt hörbar aus |
 | Leimtube | klebrige Pfütze: kaum Tempo, kein Sprung | gut sichtbar, klebt alle fest, auch dich und dein Team |
+| Konfettikanone | fegt alles davor weg, der Rückstoss taugt für Raketensprünge | nur aus der Nähe, lange Nachladezeit, wirft auch dich zurück |
+| Tortenwerfer | Torte im Bogen: haut um und klatscht Sahne vor die Augen | ausweichen oder wegpusten |
+| Hühnerschleuder | Gummihuhn, das von Wänden abprallt: auch um die Ecke | gut hör- und sichtbar, ausweichen oder wegpusten |
 
 Dazu immer die Hände: greifen, werfen, schubsen. Gewicht und Tempo eines Gegenstands bestimmen die
 Wirkung. Gasflaschen explodieren, der Wasserspender hinterlässt eine rutschige Pfütze, Glas bricht.
+
+Beim Laufen haben die Schuhe Halt: Wer die Taste loslässt, steht fast sofort. Geschlittert wird nur
+noch mit Absicht (Slide), nach einem Treffer oder auf gebohnertem Boden (`movement.grip` in
+`config/balance.json`).
 
 ### Glückskisten
 
@@ -228,8 +236,8 @@ brechen sie ab, man ist dabei also verwundbar.
   Team; wer den Ball zuletzt fürs eigene Team berührt hat, bekommt 3 Punkte. Fliegt der Ball aus
   der Arena oder liegt er fest, kommt er zurück in die Mitte (`ball`).
 - **Karriereleiter** (Gun Game): Alle starten mit demselben Werkzeug. Jedes K.O. befördert eine
-  Stufe: Faustwerfer, Taser, Quietschhammer, Feuerlöscher, Pümpel-Harpune, Gravi-Sauger,
-  Bananenschale. Wer die letzte Stufe schafft, gewinnt die Runde; nach Ablauf der Zeit zählt die
+  Stufe: Faustwerfer, Konfettikanone, Taser, Hühnerschleuder, Quietschhammer, Tortenwerfer,
+  Pümpel-Harpune, Gravi-Sauger, Bananenschale. Wer die letzte Stufe schafft, gewinnt die Runde; nach Ablauf der Zeit zählt die
   höchste Stufe. Wer mit blossen Händen (Schubsen oder Grätsche) erledigt wird, rutscht eine
   Stufe zurück. Werkzeuge machen hier doppelten Schaden (`ladder`; die Reihenfolge steht als
   `LADDER` in `src/shared/content.ts`).
@@ -246,6 +254,13 @@ Maustaste (oder `F`) lässt sich alle paar Sekunden eine Banane über der beobac
 abwerfen. Die linke Maustaste wechselt zur nächsten Person (Werte unter `haunt`).
 
 Bots (drei Stärken) füllen leere Plätze oder dienen zum Üben allein.
+
+### Chat
+
+In der Lobby steht der Chat unter der Spielerliste, im Match öffnet `Enter` eine Zeile am linken
+Rand (`Enter` sendet, `Esc` bricht ab). Wer später dazukommt, sieht die letzten 20 Nachrichten.
+Höchstens 140 Zeichen und fünf Nachrichten in acht Sekunden. Nachrichten bleiben nur im Speicher
+und erscheinen nicht im Server-Protokoll.
 
 ### Moderation durch den Host
 
@@ -297,7 +312,7 @@ src/client/    Darstellung und Eingabe (Three.js)
   replica.ts     Abgleich mit dem Server und Interpolation
   render/        Level, Schattierung, Oberflächen, Stadtbild, Figuren, Modelle, Effekte, Waffenansicht
 config/        balance.json
-assets/        Icon und models.bin (importierte Modelle)
+assets/        Logo, Icons, Töne und models.bin (importierte Modelle)
 tools/         Asset-Import
 tests/         Simulation, Vorhersage, Netzwerk
 ```
@@ -336,8 +351,10 @@ Kranlast auf. Für die Lobby kommt ein Knopf in `index.html` dazu.
 `balance.json`; was nicht nur Tempo, Sprung, Rückstoss oder Abklingzeit ändert, braucht Logik in
 `server/game/powerups.ts`.
 
-**Logo:** `node tools/make-logo.mjs` zeichnet `assets/logo.svg`, `assets/logo-wide.svg` (Kopfzeile) und
-`assets/icon.svg` (Browser-Tab). `assets/logo.png` ist ein Abbild davon für dieses README.
+**Logo:** `node tools/make-logo.mjs` zeichnet `assets/logo.svg`, `assets/logo-wide.svg` (Kopfzeile,
+Menü, Siegerbildschirm) und `assets/icon.svg` (Browser-Tab). `assets/logo.png` (README),
+`favicon.ico` und `apple-touch-icon.png` sind Abbilder davon und müssen bei Änderungen neu
+erzeugt werden. In den Arenen hängt das Logo als Plakat (`m.logo(…)` in der Kartendatei).
 
 **Neuer Modus:** `GameMode` in `src/server/game/modes/` implementieren, in `modes/index.ts`
 registrieren, `MODE_IDS`, `MODE_NAMES` und `ROUND_TIME` in `protocol.ts` ergänzen und in der Lobby

@@ -4,7 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Cubicle Chaos</title>
-  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="/favicon.ico?v=2" sizes="32x32">
+  <link rel="icon" href="/icon.svg?v=2" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2">
   <link rel="preload" href="/fonts/lilita-one-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/fonts/nunito-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/style.css">
@@ -48,6 +50,13 @@
         <ul id="player-list" class="people"></ul>
         <p id="free-seats"></p>
         <ul id="ban-list" class="bans"></ul>
+        <div class="chat-box">
+          <ul id="chat-lobby-log" class="chat-log" aria-live="polite"></ul>
+          <form id="chat-lobby-form" class="chat-form">
+            <input type="text" autocomplete="off" placeholder="💬 Schreib was …" aria-label="Chatnachricht">
+            <button type="submit" title="Senden" aria-label="Senden">➤</button>
+          </form>
+        </div>
       </div>
 
       <div class="panel" id="settings-card">
@@ -153,6 +162,7 @@
         <div><dt>1 · 2 · Q · Rad</dt><dd>Gadget wechseln</dd></div>
         <div><dt>3 · 4 · 5</dt><dd>Tanzen, Winken, Auslachen</dd></div>
         <div><dt>Tab</dt><dd>Punktestand</dd></div>
+        <div><dt>Enter</dt><dd>Chat</dd></div>
         <div><dt>Esc</dt><dd>Menü</dd></div>
       </dl>
     </div>
@@ -160,6 +170,7 @@
 
   <div id="hud" hidden>
     <div id="vignette"></div>
+    <div id="cream" aria-hidden="true"></div>
     <div id="crosshair"><i></i><b id="hitmarker"></b></div>
     <div id="throw-charge"><i></i></div>
 
@@ -197,10 +208,17 @@
     </div>
     <div id="toast"></div>
     <div id="hint"></div>
+    <div id="chat-hud">
+      <ul id="chat-hud-log" class="chat-log"></ul>
+      <form id="chat-hud-form" class="chat-form" hidden>
+        <input type="text" autocomplete="off" placeholder="Nachricht … (Enter sendet, Esc schliesst)" aria-label="Chatnachricht">
+      </form>
+    </div>
   </div>
 
   <section id="scoreboard" hidden>
     <div class="panel">
+      <img id="score-logo" src="/logo-wide.svg" width="1010" height="170" alt="Cubicle Chaos">
       <h2 id="score-title">Punktestand</h2>
       <p id="score-sub"></p>
       <div id="podium" hidden></div>
@@ -222,6 +240,7 @@
 
   <section id="menu" class="screen overlay" hidden>
     <div class="panel menu-card">
+      <img class="menu-logo" src="/logo-wide.svg" width="1010" height="170" alt="Cubicle Chaos">
       <h2 class="title">Kaffeepause ☕</h2>
       <button class="primary big" id="resume" type="button">Weiterspielen</button>
       <h3>🧰 Werkzeug <span class="muted">gilt ab dem nächsten Spawn</span></h3>
@@ -247,7 +266,7 @@
     </div>
   </section>
 
-  <div id="connection" hidden>Verbindung verloren, verbinde neu …</div>
+  <div id="connection" hidden><img src="/icon.svg?v=2" width="28" height="28" alt="">Verbindung verloren, verbinde neu …</div>
 
   <script type="module" src="/main.js"></script>
 </body>

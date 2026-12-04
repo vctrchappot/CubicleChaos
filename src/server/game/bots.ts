@@ -56,7 +56,7 @@ export function createBot(game: { random: () => number }, skill: MatchSettings['
   const r = game.random;
   const first = GADGET_IDS[Math.floor(r() * GADGET_IDS.length)]!;
   // Every bot gets at least one direct attack.
-  const attacks: GadgetId[] = ['boxer', 'taser', 'extinguisher', 'plunger', 'hammer'];
+  const attacks: GadgetId[] = ['boxer', 'taser', 'extinguisher', 'plunger', 'hammer', 'confetti', 'cake', 'chicken'];
   const others = attacks.filter((g) => g !== first);
   const second = others[Math.floor(r() * others.length)]!;
   return {
@@ -69,7 +69,7 @@ export function createBot(game: { random: () => number }, skill: MatchSettings['
 }
 
 const RANGES: Record<GadgetId, [number, number]> = {
-  boxer: [0, 11], taser: [0, 7.5], blower: [0, 7], extinguisher: [0, 5], banana: [2.5, 9], pad: [0, 5], plunger: [4, 15], gravity: [3, 14], stamp: [6, 16], hammer: [0, 2.4], glue: [2.5, 9],
+  boxer: [0, 11], taser: [0, 7.5], blower: [0, 7], extinguisher: [0, 5], banana: [2.5, 9], pad: [0, 5], plunger: [4, 15], gravity: [3, 14], stamp: [6, 16], hammer: [0, 2.4], glue: [2.5, 9], confetti: [0, 4.2], cake: [3, 14], chicken: [0, 14],
 };
 
 function chooseTarget(game: Game, p: Player): Player | null {
@@ -300,16 +300,22 @@ export function think(game: Game, p: Player, bot: BotBrain, dt: number): InputCm
   if (!fetching) {
     const speed = gadget === 'boxer' ? game.balance.gadgets.boxer.projectileSpeed
       : gadget === 'plunger' ? game.balance.gadgets.plunger.projectileSpeed
-      : gadget === 'stamp' ? game.balance.gadgets.stamp.projectileSpeed : p.carry ? 22 : 0;
+      : gadget === 'stamp' ? game.balance.gadgets.stamp.projectileSpeed
+      : gadget === 'cake' || gadget === 'chicken' ? game.balance.gadgets[gadget].projectileSpeed : p.carry ? 22 : 0;
     const v = playerVelocity(target);
     const lead = speed ? distance / speed : 0;
     aim = v3(targetPoint.x + v.x * lead, targetPoint.y + (target.ragdoll ? v.y * lead * 0.5 : 0), targetPoint.z + v.z * lead);
     if (gadget === 'banana' || gadget === 'pad' || gadget === 'glue') aim = v3(aim.x, target.move.y + (gadget === 'pad' ? 0 : 0.8), aim.z);
     if (gadget === 'gravity' && p.carry) aim.y += distance * 0.03;
+    // Lobbed things drop on the way; aim that much higher (the cake is already thrown a little upwards).
+    if (gadget === 'cake' || gadget === 'chicken') {
+      const g = game.balance.gadgets[gadget];
+      aim.y += 0.5 * g.gravity * lead * lead - ('loft' in g ? g.loft * lead : 0);
+    }
   }
   // Shots at the ball only make sense with something that pushes it forward.
   const ballRange = play ? dist(eye, play.ball) : Infinity;
-  const pushes = gadget === 'boxer' || gadget === 'hammer' || gadget === 'blower' || gadget === 'extinguisher' || gadget === 'gravity';
+  const pushes = gadget === 'confetti' || gadget === 'cake' || gadget === 'chicken' || gadget === 'boxer' || gadget === 'hammer' || gadget === 'blower' || gadget === 'extinguisher' || gadget === 'gravity';
   const strikes = !!play && play.behind && ballRange < 7 && hasLineOfSight(game, eye, play.ball);
   if (strikes) {
     aim = play!.ball;

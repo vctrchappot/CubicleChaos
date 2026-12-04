@@ -163,6 +163,36 @@ function poster(d: Decoration): THREE.Mesh {
   return mesh;
 }
 
+/** The game's logo, framed. The picture arrives a moment after the level. */
+function logoPoster(d: Decoration): THREE.Mesh {
+  const canvas = document.createElement('canvas');
+  canvas.width = 640;
+  canvas.height = 480;
+  const c = canvas.getContext('2d')!;
+  c.fillStyle = '#221a3a';
+  c.fillRect(0, 0, canvas.width, canvas.height);
+  c.fillStyle = '#fff7e3';
+  c.fillRect(12, 12, canvas.width - 24, canvas.height - 24);
+  c.fillStyle = '#7c4dff';
+  c.fillRect(26, 26, canvas.width - 52, canvas.height - 52);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 8;
+  const image = new Image();
+  image.onload = () => {
+    const width = canvas.width - 56;
+    const height = width * (image.height / image.width);
+    c.drawImage(image, 28, (canvas.height - height) / 2, width, height);
+    texture.needsUpdate = true;
+  };
+  image.src = '/logo.svg';
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(d.w!, (d.w! * canvas.height) / canvas.width), new THREE.MeshLambertMaterial({ map: texture, emissive: '#262626' }));
+  mesh.position.set(d.x, d.y, d.z);
+  mesh.rotation.y = d.yaw ?? 0;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
 /** Status lights on the server racks. */
 function rackLights(boxes: readonly MapBox[]): THREE.InstancedMesh {
   const random = makeRandom(23);
@@ -546,6 +576,8 @@ export class Level {
       this.root.add(pit(d));
     } else if (d.kind === 'poster') {
       this.root.add(poster(d));
+    } else if (d.kind === 'logo') {
+      this.root.add(logoPoster(d));
     } else if (d.kind === 'whiteboard') {
       const board = model('whiteboard', d.x, d.y, d.z);
       board.rotation.y = Math.PI / 2;

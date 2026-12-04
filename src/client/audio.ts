@@ -200,6 +200,11 @@ export class Audio {
       case 'gravity': this.tone(o, 'sawtooth', 90, 360, 0.25, 0.14); this.tone(o, 'sine', 180, 720, 0.25, 0.25); break;
       case 'stamp': this.tone(o, 'sine', 220, 70, 0.14, 0.5); this.hiss(o, 'lowpass', 1500, 300, 0.1, 0.35); break;
       case 'swap': this.tone(o, 'sine', 300, 1400, 0.18, 0.3); this.tone(o, 'sine', 1400, 300, 0.18, 0.3, 0.17); break;
+      case 'confetti': this.hiss(o, 'lowpass', 2800, 200, 0.28, 0.9); this.tone(o, 'sine', 120, 40, 0.25, 0.8); for (let i = 0; i < 6; i++) this.tone(o, 'triangle', 900 + Math.random() * 1600, 1800, 0.07, 0.1, 0.06 + i * 0.04); break;
+      case 'cake': this.hiss(o, 'bandpass', 500, 1500, 0.18, 0.35); this.tone(o, 'sine', 260, 120, 0.16, 0.35); break;
+      case 'splat': this.hiss(o, 'lowpass', 2200, 120, 0.35, 0.75 * p); this.tone(o, 'sine', 160, 60, 0.2, 0.5 * p); break;
+      case 'chicken': this.tone(o, 'square', 520 * jitter, 980, 0.09, 0.2); this.tone(o, 'square', 940, 430, 0.22, 0.22, 0.09); this.hiss(o, 'bandpass', 600, 1700, 0.14, 0.25); break;
+      case 'cluck': this.tone(o, 'square', 760 * jitter, 520, 0.06, 0.18); this.tone(o, 'square', 880 * jitter, 600, 0.07, 0.18, 0.09); break;
       case 'squeak': this.tone(o, 'square', 900 * jitter, 2100, 0.09, 0.2); this.tone(o, 'square', 1900, 700, 0.16, 0.18, 0.09); this.tone(o, 'sine', 140, 60, 0.16, 0.5); break;
       case 'glue': this.hiss(o, 'lowpass', 900, 150, 0.25, 0.5); this.tone(o, 'sine', 180, 90, 0.2, 0.25); break;
       case 'grab': this.tone(o, 'triangle', 340, 520, 0.08, 0.2); break;

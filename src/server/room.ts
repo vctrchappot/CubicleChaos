@@ -3,7 +3,7 @@ import type { Balance } from '../shared/balance.ts';
 import { FIGURE_IDS, PLAYER_COLORS, TEAMS, isFigure } from '../shared/content.ts';
 import type { FigureId } from '../shared/content.ts';
 import { MAPS, MAP_RANDOM, MAP_ROTATE } from '../shared/maps/index.ts';
-import { MAX_PLAYERS, MODE_IDS, MODE_NAMES, PROTOCOL_VERSION, ROUND_TIME } from '../shared/protocol.ts';
+import { CHAT_LENGTH, MAX_PLAYERS, MODE_IDS, MODE_NAMES, PROTOCOL_VERSION, ROUND_TIME } from '../shared/protocol.ts';
 import type { ClientMessage, InputCmd, LobbyPlayer, Loadout, MatchSettings, Phase, ServerMessage, Team } from '../shared/protocol.ts';
 import { BOT_NAMES, createBot } from './game/bots.ts';
 import type { BotBrain } from './game/bots.ts';
@@ -49,6 +49,8 @@ interface Member {
   ping: number;
   needsWorld: boolean;
   lastPingTs: number;
+  /** When the last few chat messages were sent, against flooding. */
+  chatTimes: number[];
 }
 
 /** A device the host has locked out; lasts until the server stops. */
@@ -59,6 +61,16 @@ interface Ban {
 }
 
 const BACKPRESSURE_LIMIT = 512 * 1024;
+/** At most this many chat messages per player within the window (seconds). */
+const CHAT_BURST = 5;
+const CHAT_WINDOW = 8;
+const CHAT_HISTORY = 20;
+
+/** No control or direction-changing characters, one line, not too long. The joiner of emoji stays. */
+export function sanitizeChat(raw: unknown): string {
+  const text = String(raw ?? '').replace(/\s+/g, ' ').replace(/(?!\u200d)[\p{Cc}\p{Cf}]/gu, '').trim();
+  return [...text].slice(0, CHAT_LENGTH).join('');
+}
 
 export const DEFAULT_SETTINGS: MatchSettings = {
   kind: 'party', partyRounds: 6, mode: 'ffa', mapId: MAP_ROTATE, events: 'on', powerups: 'on', rounds: 3, winsNeeded: 3, roundTime: 80, bots: 0, botSkill: 'normal',
@@ -86,6 +98,7 @@ export class Room {
   private lobbyDirty = false;
   private lobbyTimer = 0;
   private lastHost = 0;
+  private chatLog: Extract<ServerMessage, { t: 'chat' }>[] = [];
   private readonly balance: Balance;
   private readonly urls: string[];
   private readonly onePerDevice: boolean;
@@ -143,6 +156,9 @@ export class Room {
         connection.send(JSON.stringify({ t: 'pong', ts: msg.ts, time: this.game?.time ?? 0 } satisfies ServerMessage));
         // The client reports its measured round trip with the next ping.
         if (typeof msg.rtt === 'number') member.ping = int(msg.rtt, 0, 999, 0);
+        break;
+      case 'chat':
+        this.chat(member, msg.text);
         break;
       case 'emote':
         this.game?.emote(member.id, msg.e);
@@ -208,6 +224,20 @@ export class Room {
         break;
     }
     return memberId;
+  }
+
+  private chat(member: Member, raw: unknown): void {
+    const text = sanitizeChat(raw);
+    const now = this.now();
+    member.chatTimes = member.chatTimes.filter((t) => now - t < CHAT_WINDOW);
+    if (!text || member.chatTimes.length >= CHAT_BURST) return;
+    member.chatTimes.push(now);
+    // In team matches the name wears the side's colour, like the shirt.
+    const color = this.lobbyPlayers().find((p) => p.id === member.id)?.color ?? member.color;
+    const line: Extract<ServerMessage, { t: 'chat' }> = { t: 'chat', id: member.id, name: member.name, color, text };
+    this.chatLog.push(line);
+    if (this.chatLog.length > CHAT_HISTORY) this.chatLog.shift();
+    for (const m of this.members.values()) this.send(m, line);
   }
 
   /** Neither bots nor the server machine nor the host's own device can be locked out. */
@@ -306,6 +336,7 @@ export class Room {
       balance: this.balance, urls: this.urls, time: this.game?.time ?? 0,
     });
     this.broadcastLobby();
+    for (const line of this.chatLog) this.send(member, { ...line, old: true });
     return member.id;
   }
 
@@ -323,7 +354,7 @@ export class Room {
       figure: pool[Math.floor(Math.random() * pool.length)]!, team: -1,
       id, name: unique, color: PLAYER_COLORS.find((c) => !used.has(c)) ?? PLAYER_COLORS[id % PLAYER_COLORS.length]!,
       token: randomBytes(16).toString('hex'), loadout, bot, connection: null, local: false, device: '',
-      disconnectedAt: 0, connectedAt: 0, joinedAt: this.now() + id * 1e-6, ping: 0, needsWorld: true, lastPingTs: 0,
+      disconnectedAt: 0, connectedAt: 0, joinedAt: this.now() + id * 1e-6, ping: 0, needsWorld: true, lastPingTs: 0, chatTimes: [],
     };
     this.members.set(id, member);
     return member;

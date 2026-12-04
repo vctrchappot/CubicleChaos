@@ -134,6 +134,8 @@ export interface Item {
   stuck: boolean;
   /** Lag compensation offset of the shooter in seconds. */
   lag: number;
+  /** Walls a rubber chicken has hit so far. */
+  bounces?: number;
 }
 
 export interface HitParams {

@@ -205,6 +205,8 @@ function build(): GameMap {
   m.poster(18, 2.2, -7.22, Math.PI, 'BITTE\nNICHTS\nANFASSEN', '#e0795a');
   m.poster(11.98, 2.1, -12.7, -Math.PI / 2, 'TEAMWORK\nmacht den\nDreck weg', '#30a46c');
   m.poster(15.9, 4.9, -14.97, 0, 'QUARTALSZIEL:\nÜBERLEBEN', '#8e4ec6', 1.8, 1);
+  m.logo(1.9, 1.5, -9.02, Math.PI);
+  m.logo(-16.9, 1.5, 7.98, Math.PI);
   for (const [x, z] of [[-19.55, -14.55], [-19.55, 14.5], [19.55, 14.5], [19.55, -14.55]] as const) m.stand('pottedplant', x, 0, z);
   m.stand('floorlamp', -19.6, UP, -14.55);
   m.stand('floorlamp', -19.6, UP, 7.7);

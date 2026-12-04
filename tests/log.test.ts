@@ -44,3 +44,23 @@ describe('Server-Protokoll', () => {
     assert.match(describeClose(1001, false), /neu geladen/);
   });
 });
+
+describe('Chat', () => {
+  test('messages reach everybody, are cleaned, limited and repeated for newcomers', () => {
+    const room = new Room(DEFAULT_BALANCE);
+    const ada = connect(room, '10.0.0.5', 'Ada');
+    const bo = connect(room, '10.0.0.6', 'Bo');
+    const lines = (c: typeof ada) => c.messages.filter((m) => m.t === 'chat');
+    tell(room, ada, { t: 'chat', text: '  hallo‮\u0007\n  zusammen  ' });
+    tell(room, ada, { t: 'chat', text: '   ' });
+    tell(room, ada, { t: 'chat', text: 'x'.repeat(500) });
+    assert.deepEqual(lines(bo).map((m) => m.text), ['hallo zusammen', 'x'.repeat(140)]);
+    assert.equal(lines(bo)[0]!.name, 'Ada');
+    assert.equal(lines(ada).length, 2);
+    for (let i = 0; i < 20; i++) tell(room, ada, { t: 'chat', text: `flut ${i}` });
+    assert.equal(lines(bo).length, 5, 'flooding is cut off');
+    const cleo = connect(room, '10.0.0.7', 'Cleo');
+    assert.equal(lines(cleo).length, 5);
+    assert.ok(lines(cleo).every((m) => m.old));
+  });
+});

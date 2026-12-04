@@ -160,6 +160,8 @@ function build(): GameMap {
   m.poster(19, 2.1, 4.83, Math.PI, 'FUNDSACHEN\n1 Turnschuh', '#e0795a', 1.3, 1.2);
   m.poster(14.5, 2.1, 4.83, Math.PI, 'SCHULCHOR\nleider laut', '#8e4ec6', 1.3, 1.2);
   m.poster(19, 2.1, 5.17, 0, 'TELLER\nZURÜCKBRINGEN', '#4a7fb5', 1.6, 1);
+  m.logo(-20.1, 1.5, 7.98, Math.PI);
+  m.logo(16.98, 1.5, -3.35, -Math.PI / 2);
   m.map.decorations.push({ kind: 'model', model: 'television', x: 8.5, y: 2.25, z: 5.34, yaw: Math.PI });
   for (const [x, z] of [[21.55, -15.55], [21.55, 15.5], [-3.5, -15.55]] as const) m.stand('pottedplant', x, 0, z);
   m.stand('openbox', -4.55, 0, 14.4, 0.4);

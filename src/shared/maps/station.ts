@@ -189,6 +189,8 @@ function build(): GameMap {
   m.poster(5.2, 2.2, 13.98, Math.PI, 'HOMEOFFICE\nWAR GESTERN', '#4a7fb5', 1.2, 1.4);
   m.poster(21.98, 2.2, 5.8, -Math.PI / 2, 'IM ALL HÖRT\nDICH KEINER\nKÜNDIGEN', '#8e4ec6', 1.2, 1.4);
   m.poster(-21.98, 2.2, -11, Math.PI / 2, 'RUHEZEIT\n(theoretisch)', '#30a46c', 1.2, 1.4);
+  m.logo(21.98, 1.5, 8, -Math.PI / 2);
+  m.logo(-21.98, 2.4, 9.3, Math.PI / 2);
   for (const x of [-16, -8, 8, 16]) m.map.decorations.push({ kind: 'beam', x, y: CEIL - 0.11, z: 0, w: 0.2, h: 0.22, d: 28 });
   m.map.decorations.push({ kind: 'space', x: 0, y: 0, z: 0 });
 

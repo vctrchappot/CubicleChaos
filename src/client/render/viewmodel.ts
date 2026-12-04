@@ -105,7 +105,7 @@ export class ViewModel {
         this.model.visible = true;
         const core = this.model.getObjectByName('tip');
         if (core && state.gadget === 'gravity') core.scale.setScalar(1 + Math.sin(time * 9) * 0.12);
-        if (core && (state.gadget === 'boxer' || state.gadget === 'plunger')) core.visible = state.ready;
+        if (core && (state.gadget === 'boxer' || state.gadget === 'plunger' || state.gadget === 'cake' || state.gadget === 'chicken')) core.visible = state.ready;
       }
     }
   }

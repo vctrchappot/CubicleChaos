@@ -182,6 +182,8 @@ function build(): GameMap {
   m.poster(-19, 1.25, 14.98, Math.PI, 'ELTERN HAFTEN\nFÜR PRAKTIKANTEN', '#30a46c', 1.9, 1.3);
   m.poster(-21.98, 1.25, 3, Math.PI / 2, 'ACHTUNG\nSCHWEBENDE\nLAST', '#e0795a', 1.5, 1.5);
   m.poster(21.98, 1.25, -3, -Math.PI / 2, 'ACHTUNG\nSCHWEBENDE\nLAST', '#e0795a', 1.5, 1.5);
+  m.logo(1, 1.5, -14.98, 0, 1.6);
+  m.logo(-3, 1.5, 14.98, Math.PI, 1.6);
   m.map.decorations.push({ kind: 'site', x: 0, y: 0, z: 0, w: 44, d: 30 });
 
   return m.map;

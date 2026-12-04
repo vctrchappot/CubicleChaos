@@ -38,7 +38,7 @@ const server = { ...node, entryPoints: [join(root, 'src/server/main.ts')], outfi
 async function assets() {
   await mkdir(join(dist, 'client/fonts'), { recursive: true });
   for (const file of ['index.html', 'style.css']) await copyFile(join(root, 'src/client', file), join(dist, 'client', file));
-  for (const file of ['icon.svg', 'logo.svg', 'logo-wide.svg']) await copyFile(join(root, 'assets', file), join(dist, 'client', file));
+  for (const file of ['icon.svg', 'favicon.ico', 'apple-touch-icon.png', 'logo.svg', 'logo-wide.svg']) await copyFile(join(root, 'assets', file), join(dist, 'client', file));
   await copyFile(join(root, 'assets/models.bin'), join(dist, 'client/models.bin'));
   await cp(join(root, 'assets/audio'), join(dist, 'client/audio'), { recursive: true });
   // Attribution has to travel with the game: the join screen and the menu link to it.

@@ -6,13 +6,13 @@ import { applyHit, roundPos, stopReel } from './combat.ts';
 import { swapPlayers } from './gadgets/stamp.ts';
 import type { Game } from './game.ts';
 import { breakGlass, disturbProp } from './props.ts';
-import { playerCenter, playerEye, raycastPlayers, raycastProps, targetable } from './queries.ts';
+import { hasLineOfSight, playerCenter, playerEye, raycastPlayers, raycastProps, targetable } from './queries.ts';
 import type { Item, Player } from './types.ts';
 
 export const PUDDLE_RADIUS = 1.5;
 
 /** Flies straight and can be sent back. */
-export const isProjectile = (kind: ItemKind): boolean => kind === 'fist' || kind === 'plunger' || kind === 'stamp';
+export const isProjectile = (kind: ItemKind): boolean => kind === 'fist' || kind === 'plunger' || kind === 'stamp' || kind === 'cake' || kind === 'chicken';
 
 export function spawnItem(game: Game, kind: ItemKind, owner: number, pos: V3, vel: V3, life: number): Item {
   const item: Item = { id: game.nextId(), kind, owner, pos: { ...pos }, vel: { ...vel }, age: 0, life, traveled: 0, stuck: false, lag: 0 };
@@ -143,6 +143,109 @@ function updateProjectile(game: Game, item: Item, dt: number): void {
   if (item.traveled > cfg.range) game.items.delete(item.id);
 }
 
+/** Throws a piece of furniture the way a projectile hit it. */
+function flingProp(game: Game, prop: NonNullable<ReturnType<typeof raycastProps>>['prop'], v: V3, owner: number): void {
+  prop.body.setLinvel(v, true);
+  prop.prevVel = v;
+  prop.owner = owner;
+  prop.ownerTime = game.time;
+  disturbProp(game, prop, 15);
+}
+
+/** Cream everywhere: everyone near the impact is pushed away and sees little for a moment. */
+function splatter(game: Game, item: Item, point: V3): void {
+  const cfg = game.balance.gadgets.cake;
+  const faces: number[] = [];
+  for (const p of game.players.values()) {
+    if (p.id === item.owner || !targetable(p)) continue;
+    const center = playerCenter(p);
+    const d = dist(point, center);
+    if (d > cfg.splashRadius || !hasLineOfSight(game, point, center)) continue;
+    const falloff = 1 - (d / cfg.splashRadius) * 0.4;
+    const away = normalize(v3(center.x - point.x, 0, center.z - point.z));
+    if (applyHit(game, p, {
+      attacker: item.owner, source: 'cake', damage: cfg.damage * falloff, ragdoll: 0, stun: 0.4,
+      impulse: add(scale(away, cfg.knockback * falloff), v3(0, cfg.lift * falloff, 0)),
+    })) faces.push(p.id);
+  }
+  for (const prop of game.props.values()) {
+    if (prop.gone > 0 || prop.held) continue;
+    const at = prop.body.translation();
+    const d = dist(point, at);
+    if (d > cfg.splashRadius) continue;
+    const light = clamp(Math.sqrt(8 / prop.mass), 0.35, 1.4);
+    flingProp(game, prop, scale(normalize(add(sub(at, point), v3(0, 0.5, 0))), cfg.propSpeed * light), item.owner);
+  }
+  game.emit({ k: 'splat', pos: roundPos(point), faces, time: cfg.creamTime });
+}
+
+/** Cake and chicken fly in arcs; one bursts, the other bounces. */
+function updateLobbed(game: Game, item: Item, dt: number): void {
+  const isCake = item.kind === 'cake';
+  const cfg = isCake ? game.balance.gadgets.cake : game.balance.gadgets.chicken;
+  item.vel.y -= cfg.gravity * dt;
+  const speed = length(item.vel);
+  if (speed < 1e-3) return;
+  const dir = normalize(item.vel);
+  const step = speed * dt;
+  const wall = game.world.raycast(item.pos, dir, step);
+  const reach = wall ? wall.t : step;
+  const target = raycastPlayers(game, item.pos, dir, reach, cfg.radius, item.owner, game.time - item.lag);
+  const found = raycastProps(game, item.pos, dir, reach, cfg.radius * 0.4);
+
+  if (target && (!found || target.t <= found.t + 0.3)) {
+    if (isCake) {
+      splatter(game, item, add(item.pos, scale(dir, target.t)));
+    } else {
+      const c = game.balance.gadgets.chicken;
+      const flat = normalize(v3(dir.x, 0, dir.z));
+      applyHit(game, target.player, {
+        attacker: item.owner, source: 'chicken', damage: c.damage, ragdoll: c.ragdoll,
+        impulse: add(scale(flat, c.knockback), v3(0, c.lift, 0)),
+      });
+      game.emit({ k: 'cluck', pos: roundPos(item.pos) });
+    }
+    game.items.delete(item.id);
+    return;
+  }
+  if (found) {
+    if (isCake) splatter(game, item, add(item.pos, scale(dir, found.t)));
+    else {
+      flingProp(game, found.prop, add(scale(dir, cfg.propSpeed), v3(0, 3, 0)), item.owner);
+      game.emit({ k: 'cluck', pos: roundPos(item.pos) });
+    }
+    game.items.delete(item.id);
+    return;
+  }
+  if (!wall) {
+    item.pos = add(item.pos, scale(dir, step));
+    return;
+  }
+  const point = add(item.pos, scale(dir, wall.t));
+  if (wall.box.glass !== undefined && !wall.box.armored) {
+    breakGlass(game, wall.box.glass, dir);
+    item.pos = add(point, scale(dir, 0.1));
+    return;
+  }
+  // Just in front of the surface, so that it does not hide what stands there.
+  item.pos = add(point, scale(wall.normal, 0.08));
+  if (isCake) {
+    splatter(game, item, item.pos);
+    game.items.delete(item.id);
+    return;
+  }
+  item.bounces = (item.bounces ?? 0) + 1;
+  game.emit({ k: 'cluck', pos: roundPos(item.pos) });
+  if (item.bounces > game.balance.gadgets.chicken.bounces) {
+    game.items.delete(item.id);
+    return;
+  }
+  const into = item.vel.x * wall.normal.x + item.vel.y * wall.normal.y + item.vel.z * wall.normal.z;
+  item.vel = scale(sub(item.vel, scale(wall.normal, 2 * into)), 0.9);
+  // Where the shooter saw people before no longer matters after a bounce.
+  item.lag = 0;
+}
+
 /** Banana peels fly in an arc until they land. */
 function updateFalling(game: Game, item: Item, dt: number): void {
   item.vel.y -= game.movement.gravity * dt;
@@ -173,6 +276,10 @@ export function updateItems(game: Game, dt: number): void {
     item.age += dt;
     if (item.age > item.life || item.pos.y < game.map.killY) {
       game.items.delete(item.id);
+      continue;
+    }
+    if (item.kind === 'cake' || item.kind === 'chicken') {
+      updateLobbed(game, item, dt);
       continue;
     }
     if (isProjectile(item.kind) && !item.stuck) {

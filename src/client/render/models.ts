@@ -134,6 +134,37 @@ export function gadgetModel(id: GadgetId): THREE.Group {
         ring(0.075, 0.008, '#8e4ec6', 0, 0.062, -0.06),
         ...[0, 1, 2, 3].map((i) => cylinder(0.022, 0.028, 0.04, '#22252c', Math.sin(i * 1.571 + 0.785) * 0.15, -0.05, -0.06 + Math.cos(i * 1.571 + 0.785) * 0.15)),
       );
+    case 'confetti': {
+      const { body, mouth } = toyBody('gun-confetti');
+      // A striped party horn as barrel, with a few snippets already falling out.
+      const horn = along(cylinder(0.05, 0.13, 0.17, '#ff5fa2', 0, mouth.y, mouth.z - 0.07));
+      const rim = (z: number, r: number, color: string) => {
+        const hoop = new THREE.Mesh(new THREE.TorusGeometry(r, 0.014, 8, 24), mat(color));
+        hoop.position.set(0, mouth.y, mouth.z - z);
+        return hoop;
+      };
+      const bits = ([['#ffd23f', -0.05, 0.05], ['#35c4ff', 0.06, 0.02], ['#5fdd6a', 0.01, -0.06], ['#ffffff', -0.02, 0]] as const)
+        .map(([color, x, y], i) => {
+          const bit = box(0.035, 0.035, 0.008, color, x, mouth.y + y, mouth.z - 0.17 - i * 0.012);
+          bit.rotation.set(i, i * 2, i * 0.7);
+          return bit;
+        });
+      return group(body, horn, rim(0.155, 0.128, '#ffd23f'), rim(0.07, 0.09, '#35c4ff'), ...bits);
+    }
+    case 'cake': {
+      const { body, mouth } = toyBody('gun-cake');
+      const pie = cakeModel(0.42);
+      pie.position.set(0, mouth.y - 0.02, mouth.z - 0.09);
+      pie.name = 'tip';
+      return group(body, pie);
+    }
+    case 'chicken': {
+      const { body, mouth } = toyBody('gun-chicken');
+      const bird = chickenModel(0.46);
+      bird.position.set(0, mouth.y + 0.02, mouth.z - 0.1);
+      bird.name = 'tip';
+      return group(body, bird);
+    }
     case 'plunger': {
       const { body, mouth } = toyBody('gun-plunger');
       const cup = along(cylinder(0.04, 0.11, 0.09, '#e5484d', 0, mouth.y, mouth.z - 0.13));
@@ -208,6 +239,41 @@ export function bananaModel(scale = 1): THREE.Group {
   return g;
 }
 
+/** A cream pie with a cherry on top. */
+function cakeModel(scale = 1): THREE.Group {
+  const g = group(
+    cylinder(0.24, 0.2, 0.09, '#e0a458', 0, -0.05, 0, 24),
+    cylinder(0.22, 0.23, 0.08, '#fff7e3', 0, 0.03, 0, 24),
+    ...Array.from({ length: 8 }, (_, i) => sphere(0.052, '#ffffff', Math.sin(i * 0.785) * 0.17, 0.08, Math.cos(i * 0.785) * 0.17, 0)),
+    sphere(0.075, '#ffffff', 0, 0.1, 0, 1),
+    sphere(0.045, '#e5484d', 0, 0.18, 0, 1),
+  );
+  g.scale.setScalar(scale);
+  return g;
+}
+
+/** The rubber chicken, beak towards -Z: long, yellow and surprised. */
+function chickenModel(scale = 1): THREE.Group {
+  const eye = (side: number) => group(sphere(0.036, '#ffffff', side * 0.055, 0.22, -0.2, 1), sphere(0.017, '#22252c', side * 0.078, 0.22, -0.222, 0));
+  const leg = (side: number) => group(
+    tube([[side * 0.06, -0.06, 0.1], [side * 0.08, -0.14, 0.2], [side * 0.08, -0.17, 0.3]], 0.022, 0.016, '#ff8a3d'),
+    box(0.07, 0.015, 0.07, '#ff8a3d', side * 0.08, -0.17, 0.32),
+  );
+  const g = group(
+    sphere(0.14, '#ffe066', 0, 0, 0.06, 1),
+    tube([[0, 0.02, 0], [0, 0.09, -0.1], [0, 0.19, -0.14]], 0.085, 0.05, '#ffe066'),
+    sphere(0.085, '#ffe066', 0, 0.21, -0.16, 1),
+    box(0.06, 0.035, 0.1, '#ff8a3d', 0, 0.2, -0.27),
+    box(0.025, 0.08, 0.09, '#e5484d', 0, 0.31, -0.14),
+    sphere(0.028, '#e5484d', 0, 0.12, -0.23, 0),
+    eye(-1), eye(1), leg(-1), leg(1),
+    box(0.02, 0.09, 0.14, '#ffe066', -0.14, 0.02, 0.07),
+    box(0.02, 0.09, 0.14, '#ffe066', 0.14, 0.02, 0.07),
+  );
+  g.scale.setScalar(scale);
+  return g;
+}
+
 /** Rubber stamp, face towards -Z. */
 function stampModel(): THREE.Group {
   const neck = lathe([[0.062, -0.06], [0.04, -0.035], [0.032, 0.02], [0.045, 0.05], [0.058, 0.058]], '#c89a63', 0, 0, -0.04);
@@ -226,6 +292,10 @@ function stampModel(): THREE.Group {
 
 export function itemModel(kind: ItemKind): THREE.Group {
   switch (kind) {
+    case 'cake':
+      return group(cakeModel(1.3));
+    case 'chicken':
+      return group(chickenModel(1.5));
     case 'stamp': {
       const g = stampModel();
       g.scale.setScalar(1.7);

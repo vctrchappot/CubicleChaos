@@ -23,6 +23,6 @@ export function movementFor(balance: Balance, event: EventId | null): Balance['m
   if (event === 'turbo') {
     return { ...m, walkSpeed: m.walkSpeed * e.turboSpeed, sprintSpeed: m.sprintSpeed * e.turboSpeed, crouchSpeed: m.crouchSpeed * e.turboSpeed, slideSpeed: m.slideSpeed * e.turboSpeed };
   }
-  if (event === 'slippery') return { ...m, friction: m.friction * e.slipperyFriction, groundAccel: m.groundAccel * e.slipperyAccel };
+  if (event === 'slippery') return { ...m, grip: 0, friction: m.friction * e.slipperyFriction, groundAccel: m.groundAccel * e.slipperyAccel };
   return m;
 }

@@ -109,6 +109,9 @@ const GUNS = [
   blaster('gun-blower', 'r', 0.5),
   blaster('gun-plunger', 'd', 0.5),
   blaster('gun-gravity', 'l', 0.44),
+  blaster('gun-confetti', 'b', 0.44),
+  blaster('gun-cake', 'g', 0.48),
+  blaster('gun-chicken', 'q', 0.46),
 ];
 
 /* "Low Poly Construction Pack" by Anker's Assets (CC0), FBX only: the site. */

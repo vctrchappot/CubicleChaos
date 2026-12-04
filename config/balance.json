@@ -8,6 +8,7 @@
     "airAccel": 24,
     "airSpeedCap": 1.3,
     "friction": 8,
+    "grip": 20,
     "stunFriction": 0.9,
     "gravity": 20,
     "jumpSpeed": 7.4,
@@ -62,6 +63,43 @@
     "shovePropSpeed": 9
   },
   "gadgets": {
+    "confetti": {
+      "cooldown": 1.8,
+      "range": 5.5,
+      "halfAngleDeg": 30,
+      "knockback": 15,
+      "lift": 5.5,
+      "damage": 26,
+      "ragdoll": 1.3,
+      "selfRecoil": 11,
+      "propSpeed": 13
+    },
+    "cake": {
+      "cooldown": 2.2,
+      "projectileSpeed": 18,
+      "loft": 3,
+      "gravity": 12,
+      "radius": 0.45,
+      "splashRadius": 2.4,
+      "knockback": 9,
+      "lift": 5,
+      "damage": 24,
+      "creamTime": 2.5,
+      "propSpeed": 10
+    },
+    "chicken": {
+      "cooldown": 2,
+      "projectileSpeed": 20,
+      "gravity": 4,
+      "radius": 0.5,
+      "bounces": 4,
+      "lifetime": 3.5,
+      "knockback": 13,
+      "lift": 5,
+      "damage": 24,
+      "ragdoll": 1.2,
+      "propSpeed": 12
+    },
     "boxer": {
       "cooldown": 2.7,
       "projectileSpeed": 27,
