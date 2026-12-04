@@ -54,6 +54,15 @@ export const PROP_HALF_HEIGHT = (type: PropType): number => {
   return s.kind === 'ball' ? s.r : s.kind === 'cylinder' ? s.hh : s.hy;
 };
 
+/** Office and school types. The meshes are imported as `fig-<id>-<part>`. */
+export const FIGURE_IDS = ['chefin', 'chef', 'it', 'praktikantin', 'lehrerin', 'hauswart', 'aufsicht', 'roboter'] as const;
+export type FigureId = (typeof FIGURE_IDS)[number];
+export const FIGURES: Record<FigureId, string> = {
+  chefin: 'Chefin', chef: 'Abteilungs­leiter', it: 'IT-Nerd', praktikantin: 'Praktikantin',
+  lehrerin: 'Lehrerin', hauswart: 'Hauswart', aufsicht: 'Pausen­aufsicht', roboter: 'Büroroboter',
+};
+export const isFigure = (value: unknown): value is FigureId => (FIGURE_IDS as readonly unknown[]).includes(value);
+
 export const PLAYER_COLORS = [
   '#e5484d', '#0090ff', '#30a46c', '#ffc53d', '#8e4ec6', '#f76b15',
   '#00a2c7', '#e93d82', '#99d52a', '#d6409f', '#ad7f58', '#8b8d98',

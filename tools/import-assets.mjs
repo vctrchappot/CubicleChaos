@@ -2,7 +2,7 @@
 // flat-shaded, vertex-coloured triangles, already scaled and oriented for the game.
 // The game itself only needs that file; run this again after changing the list.
 //
-//   node tools/import-assets.mjs <Office Pack dir> <Ultimate Guns Pack dir> <Kenney Furniture Kit dir>
+//   node tools/import-assets.mjs <Office Pack dir> <Ultimate Guns Pack dir> <Kenney Furniture Kit dir> <Kenney Mini Characters dir>
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -82,6 +82,18 @@ const GUNS = [
   { name: 'gun-plunger', file: 'Shotgun Sawed Off/Shotgun_SawedOff.fbx', length: 0.46, thick: 2.2, recolor: toy('#0090ff', '#00609f', '#ffffff') },
   { name: 'gun-gravity', file: 'Bullpup/Bullpup_1.fbx', length: 0.54, thick: 3, recolor: toy('#12a594', '#0b6d63', '#d6b3f2') },
 ].map((g) => ({ ...g, yaw: 90, anchor: 'origin' }));
+
+/*
+ * Kenney "Mini Characters" (CC0). The keys match FIGURES in src/shared/content.ts.
+ * Every character becomes six rigid parts that the game hangs onto its own joints.
+ */
+const FIGURES = {
+  chefin: 'female-d', chef: 'male-d', it: 'male-e', praktikantin: 'female-b',
+  lehrerin: 'female-c', hauswart: 'worker', aufsicht: 'male-c', roboter: 'robot',
+};
+const PARTS = { torso: 'torso', head: 'head', 'arm-left': 'armL', 'arm-right': 'armR', 'leg-left': 'legL', 'leg-right': 'legR' };
+/** Vertices in this colour are repainted with the player's colour at runtime. */
+const TINT = [255, 0, 254];
 
 // The loaders expect a browser; texture images are read separately below.
 globalThis.window ??= globalThis;
@@ -222,6 +234,94 @@ function load(dir, entry) {
   return { positions, colors };
 }
 
+/** Reads a binary glTF without textures or scene graph, just what the parts need. */
+function readGlb(path) {
+  const data = readFileSync(path);
+  const jsonLength = data.readUInt32LE(12);
+  const json = JSON.parse(data.toString('utf8', 20, 20 + jsonLength));
+  const bin = data.subarray(28 + jsonLength);
+  const TYPES = { 5121: [1, 'readUInt8'], 5123: [2, 'readUInt16LE'], 5125: [4, 'readUInt32LE'], 5126: [4, 'readFloatLE'] };
+  const WIDTHS = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 };
+  const accessor = (index) => {
+    const a = json.accessors[index];
+    const view = json.bufferViews[a.bufferView];
+    const [size, read] = TYPES[a.componentType];
+    const width = WIDTHS[a.type];
+    const stride = view.byteStride ?? size * width;
+    const start = (view.byteOffset ?? 0) + (a.byteOffset ?? 0);
+    return Array.from({ length: a.count }, (_, i) => Array.from({ length: width }, (_, k) => bin[read](start + i * stride + k * size)));
+  };
+  return { json, accessor };
+}
+
+/**
+ * Splits a character into its parts. Each part is given relative to its pivot,
+ * turned to face -Z; arms are rotated to hang down like the legs.
+ */
+function loadFigure(dir, file) {
+  const { json, accessor } = readGlb(join(dir, `character-${file}.glb`));
+  const palette = readPng(join(dir, 'Textures/colormap.png'));
+  const world = new Map();
+  const walk = (index, parent) => {
+    const node = json.nodes[index];
+    const at = (node.translation ?? [0, 0, 0]).map((v, a) => v + parent[a]);
+    world.set(index, at);
+    for (const child of node.children ?? []) walk(child, at);
+  };
+  for (const root of json.scenes[json.scene ?? 0].nodes) walk(root, [0, 0, 0]);
+
+  const parts = Object.fromEntries(Object.values(PARTS).map((p) => [p, { positions: [], colors: [] }]));
+  for (const node of json.nodes) {
+    if (node.mesh === undefined) continue;
+    const skin = json.skins[node.skin];
+    for (const primitive of json.meshes[node.mesh].primitives) {
+      const position = accessor(primitive.attributes.POSITION);
+      const uv = accessor(primitive.attributes.TEXCOORD_0);
+      const joints = accessor(primitive.attributes.JOINTS_0);
+      const weights = accessor(primitive.attributes.WEIGHTS_0);
+      const indices = accessor(primitive.indices).map((v) => v[0]);
+      const jointOf = (v) => skin.joints[joints[v][weights[v].indexOf(Math.max(...weights[v]))]];
+      for (let i = 0; i + 2 < indices.length; i += 3) {
+        const corners = indices.slice(i, i + 3);
+        const joint = jointOf(corners[0]);
+        const part = PARTS[json.nodes[joint].name] ?? 'torso';
+        const pivot = world.get(joint);
+        // glTF counts v from the top, the sampler from the bottom.
+        const u = corners.reduce((sum, c) => sum + uv[c][0], 0) / 3;
+        const v = corners.reduce((sum, c) => sum + uv[c][1], 0) / 3;
+        const rgb = palette(u, 1 - v);
+        for (const corner of corners) {
+          let [x, y, z] = position[corner].map((value, a) => value - pivot[a]);
+          // Half a turn: the models face +Z.
+          x = -x;
+          z = -z;
+          if (part === 'armL') [x, y] = [-y, x];
+          else if (part === 'armR') [x, y] = [y, -x];
+          parts[part].positions.push(x, y, z);
+          parts[part].colors.push(...rgb);
+        }
+      }
+    }
+  }
+
+  // The most common colour on the torso is the shirt, in all its shades.
+  const area = new Map();
+  const { positions, colors } = parts.torso;
+  for (let i = 0; i < positions.length; i += 9) {
+    const [a, b, c] = [0, 3, 6].map((o) => new THREE.Vector3(...positions.slice(i + o, i + o + 3)));
+    const key = colors.slice(i, i + 3).join();
+    area.set(key, (area.get(key) ?? 0) + b.sub(a).cross(c.sub(a)).length());
+  }
+  const shirt = [...area].sort((a, b) => b[1] - a[1])[0][0].split(',').map(Number);
+  for (const name of ['torso', 'armL', 'armR']) {
+    const list = parts[name].colors;
+    for (let i = 0; i < list.length; i += 3) {
+      if (Math.hypot(list[i] - shirt[0], list[i + 1] - shirt[1], list[i + 2] - shirt[2]) < 40) list.splice(i, 3, ...TINT);
+    }
+  }
+  return parts;
+}
+
 /** Scales into metres and quantises to 16 bit within the bounding box. */
 function encode(entry, { positions, colors }) {
   const min = [Infinity, Infinity, Infinity];
@@ -234,7 +334,8 @@ function encode(entry, { positions, colors }) {
   const wanted = entry.length ? [null, null, entry.length] : entry.size;
   const given = wanted.map((v, a) => (v === null ? null : v / extent[a])).filter((v) => v !== null);
   const uniform = given.reduce((sum, v) => sum + v, 0) / given.length;
-  const scale = wanted.map((v, a) => (v === null ? uniform : v / extent[a]));
+  // Raw entries keep the source units; the game scales them itself.
+  const scale = entry.raw ? [1, 1, 1] : wanted.map((v, a) => (v === null ? uniform : v / extent[a]));
   if (entry.thick) scale[0] *= entry.thick;
   const size = extent.map((v, a) => v * scale[a]);
   const start = entry.anchor === 'origin' ? min.map((v, a) => v * scale[a]) : size.map((v) => -v / 2);
@@ -249,22 +350,28 @@ function encode(entry, { positions, colors }) {
   };
 }
 
-const [officeDir, gunsDir, kenneyDir] = process.argv.slice(2);
-if (!officeDir || !gunsDir || !kenneyDir) {
-  console.error('usage: node tools/import-assets.mjs <office pack dir> <guns pack dir> <kenney furniture kit dir>');
+const [officeDir, gunsDir, kenneyDir, figureDir] = process.argv.slice(2);
+if (!officeDir || !gunsDir || !kenneyDir || !figureDir) {
+  console.error('usage: node tools/import-assets.mjs <office pack dir> <guns pack dir> <kenney furniture kit dir> <kenney mini characters dir>');
   process.exit(1);
 }
 
 const models = {};
 const chunks = [];
 let offset = 0;
+function add(entry, triangles) {
+  const { meta, positions, colors } = encode(entry, triangles);
+  models[entry.name] = { offset, ...meta };
+  chunks.push(positions, colors);
+  offset += positions.length + colors.length;
+  console.log(`${entry.name.padEnd(24)} ${String(meta.count / 3).padStart(6)} triangles  ${meta.size.join(' × ')}`);
+}
 for (const [dir, list] of [[officeDir, OFFICE], [gunsDir, GUNS], [kenneyDir, KENNEY]]) {
-  for (const entry of list) {
-    const { meta, positions, colors } = encode(entry, load(dir, entry));
-    models[entry.name] = { offset, ...meta };
-    chunks.push(positions, colors);
-    offset += positions.length + colors.length;
-    console.log(`${entry.name.padEnd(14)} ${String(meta.count / 3).padStart(6)} triangles  ${meta.size.join(' × ')} m`);
+  for (const entry of list) add(entry, load(dir, entry));
+}
+for (const [figure, file] of Object.entries(FIGURES)) {
+  for (const [part, triangles] of Object.entries(loadFigure(figureDir, file))) {
+    add({ name: `fig-${figure}-${part}`, anchor: 'origin', raw: true, size: [null, null, null] }, triangles);
   }
 }
 let header = JSON.stringify({ models });

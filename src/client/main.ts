@@ -41,6 +41,11 @@ const ui = new Ui(
       savePrefs(prefs);
       net?.send({ t: 'loadout', loadout });
     },
+    figure(figure) {
+      prefs.figure = figure;
+      savePrefs(prefs);
+      net?.send({ t: 'figure', figure });
+    },
     resume: () => {
       ui.menu(false);
       input.lock();
@@ -79,7 +84,7 @@ function connect(): void {
       },
       status: (connected) => ui.connection(connected),
     },
-    () => ({ name: prefs.name, loadout: prefs.loadout }),
+    () => ({ name: prefs.name, loadout: prefs.loadout, figure: prefs.figure }),
   );
 }
 

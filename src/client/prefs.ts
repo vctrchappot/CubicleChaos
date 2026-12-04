@@ -1,3 +1,4 @@
+import type { FigureId } from '../shared/content.ts';
 import type { Loadout } from '../shared/protocol.ts';
 
 /* Per-browser conveniences. Storage may be unavailable, so every access is guarded. */
@@ -5,6 +6,8 @@ import type { Loadout } from '../shared/protocol.ts';
 export interface Prefs {
   name: string;
   loadout: Loadout;
+  /** Unset until chosen once; the server then hands one out. */
+  figure?: FigureId;
   sensitivity: number;
   fov: number;
   volume: number;

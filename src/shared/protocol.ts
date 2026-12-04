@@ -1,11 +1,11 @@
 import type { Balance } from './balance.ts';
-import type { GadgetId } from './content.ts';
+import type { FigureId, GadgetId } from './content.ts';
 import type { EventId } from './events.ts';
 import type { V3 } from './math.ts';
 import type { MoveState } from './movement.ts';
 import type { EffectId } from './powerups.ts';
 
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;
 export const TICK_RATE = 60;
 export const TICK = 1 / TICK_RATE;
 /** Snapshots are sent every n-th simulation tick. */
@@ -44,7 +44,8 @@ export interface InputCmd {
 }
 
 export type ClientMessage =
-  | { t: 'hello'; v: number; name: string; token: string; loadout: Loadout }
+  | { t: 'hello'; v: number; name: string; token: string; loadout: Loadout; figure?: FigureId }
+  | { t: 'figure'; figure: FigureId }
   | { t: 'in'; c: InputCmd }
   | { t: 'loadout'; loadout: Loadout }
   | { t: 'settings'; settings: Partial<MatchSettings> }
@@ -61,6 +62,7 @@ export interface LobbyPlayer {
   id: number;
   name: string;
   color: string;
+  figure: FigureId;
   bot: boolean;
   host: boolean;
   connected: boolean;

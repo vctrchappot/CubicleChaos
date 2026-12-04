@@ -27,7 +27,8 @@ Freunde:     http://192.168.1.23:3000
 
 1. Du öffnest die erste Adresse, gibst deinen Namen ein.
 2. Alle anderen im selben LAN/WLAN öffnen die zweite.
-3. In der Lobby wählt jede Person zwei Gadgets. Du stellst Modus, Karte und Bots ein und startest.
+3. In der Lobby wählt jede Person eine Figur und zwei Gadgets. Du stellst Modus, Karte und Bots ein
+   und startest.
 
 Nach `npm install` läuft alles ohne Internet.
 
@@ -87,6 +88,12 @@ beitreten. Nicht ins Internet freigeben.
 | `Esc` | Menü |
 
 `C` ist zum Ducken empfohlen: `Ctrl + W` schliesst in manchen Browsern den Tab.
+
+### Figuren
+
+Acht Typen stehen zur Wahl: Chefin, Abteilungsleiter, IT-Nerd, Praktikantin, Lehrerin, Hauswart,
+Pausenaufsicht und Büroroboter. Sie unterscheiden sich nur im Aussehen. Das Oberteil trägt die
+eigene Spielerfarbe. Wer eine Runde gewinnt, jubelt.
 
 ### Nerven statt Lebenspunkte
 
@@ -262,7 +269,9 @@ npm test            # Gadgets, Umgebung, ganze Bot-Matches, Vorhersage unter Lat
 Möbel, Büroartikel und die Körper der Gadgets stammen aus zwei Paketen («Office Pack» und
 «Ultimate Guns Pack»), die Schulmöbel aus dem
 [Furniture Kit von Kenney](https://kenney.nl/assets/furniture-kit) (CC0, bezogen über OpenGameArt).
-Figuren, Arenen, übrige Modelle, Effekte und Töne entstehen im Code.
+Die Figuren sind
+[Mini Characters von Kenney](https://kenney.nl/assets/mini-characters) (CC0, bezogen über
+OpenGameArt). Arenen, übrige Modelle, Effekte und Töne entstehen im Code.
 Die Waffenmodelle dienen nur als bunt lackierte Spielzeugkörper mit eigenen Aufsätzen; es gibt
 weder Patronen noch Gewalt.
 
@@ -271,7 +280,8 @@ Vertexfarben, passend skaliert). Das Spiel braucht nur diese Datei. Neu erzeugen
 Auswahl im Skript geändert wurde:
 
 ```bash
-node tools/import-assets.mjs <Office Pack> <Ultimate Guns Pack> <Kenney Furniture Kit>   # entpackte Ordner
+# entpackte Ordner; beim letzten der Unterordner "Models/GLB format"
+node tools/import-assets.mjs <Office Pack> <Ultimate Guns Pack> <Kenney Furniture Kit> <Mini Characters>
 ```
 
 **Lizenzen prüfen:** Den Archiven «Office Pack» und «Ultimate Guns Pack» lagen keine Lizenz- oder Quellenangaben bei. Vor einer

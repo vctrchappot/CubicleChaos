@@ -1,4 +1,5 @@
 import { PROTOCOL_VERSION } from '../shared/protocol.ts';
+import type { FigureId } from '../shared/content.ts';
 import type { ClientMessage, Loadout, ServerMessage } from '../shared/protocol.ts';
 import { loadToken, saveToken } from './prefs.ts';
 
@@ -6,6 +7,12 @@ export interface NetHandlers {
   message(msg: ServerMessage): void;
   /** `false` while trying to get the connection back. */
   status(connected: boolean): void;
+}
+
+export interface Identity {
+  name: string;
+  loadout: Loadout;
+  figure?: FigureId;
 }
 
 /** WebSocket with automatic reconnect into the same seat. */
@@ -17,9 +24,9 @@ export class Net {
   private token = loadToken();
   private pingTimer = 0;
   private readonly handlers: NetHandlers;
-  private readonly identity: () => { name: string; loadout: Loadout };
+  private readonly identity: () => Identity;
 
-  constructor(handlers: NetHandlers, identity: () => { name: string; loadout: Loadout }) {
+  constructor(handlers: NetHandlers, identity: () => Identity) {
     this.handlers = handlers;
     this.identity = identity;
     this.open();
@@ -30,8 +37,7 @@ export class Net {
     this.socket = socket;
     socket.onopen = () => {
       this.retry = 400;
-      const { name, loadout } = this.identity();
-      this.send({ t: 'hello', v: PROTOCOL_VERSION, name, token: this.token, loadout });
+      this.send({ t: 'hello', v: PROTOCOL_VERSION, token: this.token, ...this.identity() });
       this.pingTimer = window.setInterval(() => this.send({ t: 'ping', ts: performance.now(), rtt: Math.round(this.rtt) }), 1000);
     };
     socket.onmessage = (event) => {

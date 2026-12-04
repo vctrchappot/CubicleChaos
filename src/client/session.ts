@@ -49,7 +49,7 @@ export class Session {
   private readonly viewModel = new ViewModel();
   private level: Level;
   private replica = new Replica(DEFAULT_BALANCE);
-  private readonly characters = new Map<number, { model: Character; color: string; name: string }>();
+  private readonly characters = new Map<number, { model: Character; key: string }>();
   private readonly props = new Map<number, THREE.Group>();
   private readonly items = new Map<number, { model: THREE.Group; kind: string; line?: THREE.Line }>();
 
@@ -665,12 +665,14 @@ export class Session {
       if (!view || !info) continue;
       seen.add(s.id);
       let entry = this.characters.get(s.id);
-      if (entry && (entry.color !== info.color || entry.name !== info.name)) {
+      // Rebuilt when the looks change.
+      const key = `${info.figure} ${info.color} ${info.name}`;
+      if (entry && entry.key !== key) {
         entry.model.dispose();
         entry = undefined;
       }
       if (!entry) {
-        entry = { model: new Character(info.color, info.name), color: info.color, name: info.name };
+        entry = { model: new Character(info.color, info.name, info.figure), key };
         this.scene.add(entry.model.root);
         this.characters.set(s.id, entry);
       }
@@ -684,6 +686,7 @@ export class Session {
         ragdoll: !!(f & PlayerFlag.Ragdoll), quaternion: view.q, gadget: view.snap.g as GadgetId,
         carrying: view.snap.carry > 0, firing: !!(f & PlayerFlag.Firing),
         immune: !!(f & PlayerFlag.Immune), protected: !!(f & PlayerFlag.Protected), effect: view.snap.fx,
+        cheer: (snap.match.phase === 'roundEnd' || snap.match.phase === 'matchEnd') && snap.match.winners.includes(s.id),
       };
       entry.model.update(pose, dt, this.time, this.replica.world);
       // Right in front of the camera a name tag would fill the screen.

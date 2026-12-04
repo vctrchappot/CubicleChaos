@@ -1,16 +1,18 @@
 import * as THREE from 'three';
-import type { GadgetId } from '../../shared/content.ts';
+import type { FigureId, GadgetId } from '../../shared/content.ts';
 import { clamp } from '../../shared/math.ts';
 import { EFFECTS } from '../../shared/powerups.ts';
 import type { EffectId } from '../../shared/powerups.ts';
 import type { CollisionWorld } from '../../shared/world.ts';
-import { bake, box, disposeTree, group, mat, sphere, textTexture } from './build.ts';
+import { modelGeometry, tintedGeometry } from './assets.ts';
+import { bake, disposeTree, painted, textTexture } from './build.ts';
 import { gadgetModel } from './models.ts';
 
 /*
  * Office worker built around a handful of joints. Standing, the joints are
  * animated procedurally; ragdolled, they become a verlet puppet hanging from the
- * authoritative physics body, which gives the floppy slapstick look.
+ * authoritative physics body, which gives the floppy slapstick look. The body is
+ * six rigid parts of an imported figure that follow those joints.
  */
 
 const J = { Pelvis: 0, Chest: 1, Head: 2, HandL: 3, HandR: 4, FootL: 5, FootR: 6, Count: 7 } as const;
@@ -33,11 +35,48 @@ export interface CharacterPose {
   protected: boolean;
   /** Active mystery box effect. */
   effect?: EffectId;
+  /** Won the round and celebrates. */
+  cheer?: boolean;
 }
 
-interface Limb { mesh: THREE.Mesh; from: () => THREE.Vector3; to: () => THREE.Vector3 }
+type PartName = 'torso' | 'head' | 'armL' | 'armR' | 'legL' | 'legR';
+
+/** How the imported parts are blown up to the size of a player. */
+const TORSO_SCALE = new THREE.Vector3(2, 3.5, 2);
+const HEAD_SCALE = 1.5;
+/** The head joint sits in the middle of the head, the mesh starts at the neck. */
+export const NECK_DROP = 0.23;
+/** Length from the pivot to the tip in the source model. */
+const ARM_LENGTH = 0.284;
+const LEG_LENGTH = 0.176;
+const ARM_THICK = 1.7;
+const LEG_THICK = 2.1;
+/** Height of a foot joint above the sole. */
+const SOLE = 0.07;
+
+/** One part of a figure, scaled and ready to be placed at its pivot. */
+export function figurePart(figure: FigureId, part: PartName, color: string): THREE.Mesh {
+  const name = `fig-${figure}-${part}`;
+  const tinted = part === 'torso' || part === 'armL' || part === 'armR';
+  const mesh = new THREE.Mesh(tinted ? tintedGeometry(name, color) : modelGeometry(name), painted);
+  if (part === 'torso') mesh.geometry.scale(TORSO_SCALE.x, TORSO_SCALE.y, TORSO_SCALE.z);
+  else if (part === 'head') mesh.geometry.scale(HEAD_SCALE, HEAD_SCALE, HEAD_SCALE);
+  mesh.castShadow = true;
+  return mesh;
+}
+
+interface Limb {
+  mesh: THREE.Mesh;
+  from: () => THREE.Vector3;
+  to: J;
+  /** Source length, thickness and how far the tip reaches beyond the joint. */
+  length: number;
+  thick: number;
+  beyond: number;
+}
 
 const UP = new THREE.Vector3(0, 1, 0);
+const DOWN = new THREE.Vector3(0, -1, 0);
 
 export class Character {
   readonly root = new THREE.Group();
@@ -46,12 +85,8 @@ export class Character {
   private readonly limbs: Limb[] = [];
   private readonly torso: THREE.Group;
   private readonly head: THREE.Group;
-  private readonly pupils: THREE.Object3D[] = [];
-  private readonly pupilOffset = new THREE.Vector2();
-  private readonly pupilVelocity = new THREE.Vector2();
-  private readonly handL: THREE.Mesh;
-  private readonly handR: THREE.Mesh;
-  private readonly shoes: THREE.Mesh[];
+  /** Middle of the upper body, where shield and effects centre. */
+  private readonly middle = new THREE.Vector3();
   private readonly shield: THREE.Mesh;
   private readonly ring: THREE.Mesh;
   private readonly gem: THREE.Mesh;
@@ -62,43 +97,15 @@ export class Character {
   private wasRagdoll = false;
   private blend = 0;
   private readonly previousCenter = new THREE.Vector3();
-  private headYaw = 0;
 
-  constructor(color: string, name: string) {
-    const shirt = new THREE.Color(color);
-    const dark = `#${shirt.clone().multiplyScalar(0.55).getHexString()}`;
-    const skin = '#f2c49b';
+  constructor(color: string, name: string, figure: FigureId) {
+    this.torso = new THREE.Group();
+    this.torso.add(figurePart(figure, 'torso', color));
+    const face = figurePart(figure, 'head', color);
+    face.position.y = -NECK_DROP;
+    this.head = new THREE.Group();
+    this.head.add(face);
 
-    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.25, 0.28, 4, 10), mat(color));
-    body.castShadow = true;
-    this.torso = group(
-      body,
-      box(0.09, 0.3, 0.03, dark, 0, 0.0, -0.25),
-      box(0.12, 0.08, 0.04, '#ffffff', 0, 0.19, -0.23),
-    );
-
-    this.head = group(sphere(0.23, skin, 0, 0, 0, 2));
-    for (const side of [-1, 1]) {
-      const eye = sphere(0.075, '#ffffff', side * 0.085, 0.045, -0.19, 1);
-      const pupil = sphere(0.034, '#16181d', side * 0.085, 0.045, -0.262, 1);
-      pupil.userData.side = side;
-      pupil.name = 'pupil';
-      this.pupils.push(pupil);
-      this.head.add(eye, pupil);
-    }
-    this.head.add(
-      sphere(0.21, dark, 0, 0.09, 0.06, 1),
-      box(0.1, 0.025, 0.02, '#8a4b3a', 0, -0.09, -0.215),
-    );
-    bake(this.head);
-    bake(this.torso);
-
-    const limb = (radius: number, tint: string, from: () => THREE.Vector3, to: () => THREE.Vector3) => {
-      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius * 0.85, 1, 7), mat(tint));
-      // Torso and head cast shadows; skipping the limbs saves many draw calls.
-      this.limbs.push({ mesh, from, to });
-      this.root.add(mesh);
-    };
     const j = this.joints;
     const offset = new THREE.Vector3();
     // Shoulders and hips are derived from the torso orientation.
@@ -106,23 +113,15 @@ export class Character {
       const out = new THREE.Vector3();
       return () => out.copy(offset.set(x, y, 0).applyQuaternion(this.torso.quaternion)).add(j[base]!);
     };
-    for (const side of [-1, 1]) {
-      const hand = side < 0 ? J.HandL : J.HandR;
-      const foot = side < 0 ? J.FootL : J.FootR;
-      const shoulder = attach(J.Chest, side * 0.25, 0.1);
-      const hip = attach(J.Pelvis, side * 0.12, 0);
-      const elbow = new THREE.Vector3();
-      const knee = new THREE.Vector3();
-      const elbowAt = () => elbow.copy(shoulder()).lerp(j[hand]!, 0.5).add(offset.set(side * 0.07, -0.05, 0.03).applyQuaternion(this.torso.quaternion));
-      const kneeAt = () => knee.copy(hip()).lerp(j[foot]!, 0.5).add(offset.set(0, 0, -0.07).applyQuaternion(this.torso.quaternion));
-      limb(0.075, color, shoulder, elbowAt);
-      limb(0.058, color, elbowAt, () => j[hand]!);
-      limb(0.095, '#39404f', hip, kneeAt);
-      limb(0.075, '#39404f', kneeAt, () => j[foot]!);
-    }
-    this.handL = sphere(0.085, skin);
-    this.handR = sphere(0.085, skin);
-    this.shoes = [box(0.15, 0.1, 0.26, '#22252c'), box(0.15, 0.1, 0.26, '#22252c')];
+    const limb = (part: PartName, from: () => THREE.Vector3, to: J, length: number, thick: number, beyond: number) => {
+      const mesh = figurePart(figure, part, color);
+      this.limbs.push({ mesh, from, to, length, thick, beyond });
+      this.root.add(mesh);
+    };
+    limb('armL', attach(J.Chest, -0.27, 0.07), J.HandL, ARM_LENGTH, ARM_THICK, 0.06);
+    limb('armR', attach(J.Chest, 0.27, 0.07), J.HandR, ARM_LENGTH, ARM_THICK, 0.06);
+    limb('legL', attach(J.Pelvis, -0.15, 0), J.FootL, LEG_LENGTH, LEG_THICK, SOLE);
+    limb('legR', attach(J.Pelvis, 0.15, 0), J.FootR, LEG_LENGTH, LEG_THICK, SOLE);
 
     // Mystery box effect: a ring at the feet and a gem above the head.
     const glow = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.8 });
@@ -132,7 +131,7 @@ export class Character {
     this.ring.visible = this.gem.visible = false;
 
     this.shield = new THREE.Mesh(
-      new THREE.IcosahedronGeometry(0.95, 1),
+      new THREE.IcosahedronGeometry(1.05, 1),
       new THREE.MeshBasicMaterial({ color: '#ffffff', wireframe: true, transparent: true, opacity: 0.35 }),
     );
 
@@ -140,7 +139,7 @@ export class Character {
     this.tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: label.texture, depthTest: true, transparent: true }));
     this.tag.scale.set(0.24 * label.aspect, 0.24, 1);
 
-    this.root.add(this.torso, this.head, this.handL, this.handR, ...this.shoes, this.shield, this.ring, this.gem, this.tag, this.gadgetHolder);
+    this.root.add(this.torso, this.head, this.shield, this.ring, this.gem, this.tag, this.gadgetHolder);
   }
 
   setNameVisible(visible: boolean): void {
@@ -151,7 +150,7 @@ export class Character {
     return this.joints[J.Chest]!;
   }
 
-  private animate(pose: CharacterPose, dt: number, out: THREE.Vector3[]): void {
+  private animate(pose: CharacterPose, dt: number, time: number, out: THREE.Vector3[]): void {
     const speed = Math.hypot(pose.vx, pose.vz);
     this.walk += dt * Math.min(speed, 9) * 1.55;
     const swing = pose.ground ? Math.min(1, speed / 6) : 0.25;
@@ -164,6 +163,20 @@ export class Character {
     const set = (joint: J, r: number, up: number, f: number) => out[joint]!.copy(base).addScaledVector(right, r).addScaledVector(UP, up).addScaledVector(forward, f);
 
     const bob = pose.ground ? Math.abs(c) * 0.05 * swing : 0;
+    if (pose.cheer && pose.ground && speed < 3) {
+      // Hop with both arms in the air; everyone slightly out of step.
+      const beat = time * 7 + pose.x;
+      const hop = Math.abs(Math.sin(beat)) * 0.28;
+      const wave = Math.sin(beat * 2) * 0.1;
+      set(J.Pelvis, 0, 0.82 + hop, 0);
+      set(J.Chest, 0, 1.24 + hop, 0);
+      set(J.Head, 0, 1.66 + hop, -0.03);
+      set(J.FootL, -0.19, SOLE + hop * 0.8, 0);
+      set(J.FootR, 0.19, SOLE + hop * 0.8, 0);
+      set(J.HandL, -0.55 + wave, 1.84 + hop, 0.05);
+      set(J.HandR, 0.55 + wave, 1.84 + hop, 0.05);
+      return;
+    }
     if (pose.slide) {
       set(J.Pelvis, 0, 0.35, -0.05);
       set(J.Chest, 0, 0.66, -0.35);
@@ -273,7 +286,7 @@ export class Character {
       this.simulate(pose, dt, world);
       this.blend = 1;
     } else {
-      this.animate(pose, dt, target);
+      this.animate(pose, dt, time, target);
       // Blend back out of the ragdoll instead of snapping upright.
       this.blend = this.wasRagdoll ? 1 : Math.max(0, this.blend - dt * 4);
       const keep = this.blend * this.blend;
@@ -285,7 +298,7 @@ export class Character {
     this.wasRagdoll = pose.ragdoll;
 
     const j = this.joints;
-    this.torso.position.copy(j[J.Pelvis]!).lerp(j[J.Chest]!, 0.6);
+    this.torso.position.copy(j[J.Pelvis]!);
     const spine = j[J.Chest]!.clone().sub(j[J.Pelvis]!).normalize();
     const facing = new THREE.Quaternion().setFromAxisAngle(UP, pose.yaw);
     if (pose.ragdoll) {
@@ -300,42 +313,25 @@ export class Character {
       this.head.quaternion.setFromEuler(new THREE.Euler(pose.pitch * 0.7, pose.yaw, 0, 'YXZ'));
     }
 
-    // Googly eyes: pupils lag behind sudden movement.
-    const turn = Math.atan2(Math.sin(pose.yaw - this.headYaw), Math.cos(pose.yaw - this.headYaw));
-    this.headYaw = pose.yaw;
-    this.pupilVelocity.x += turn * 0.6 - this.pupilOffset.x * 90 * dt;
-    this.pupilVelocity.y += -pose.vy * 0.012 * dt * 20 - this.pupilOffset.y * 90 * dt;
-    if (pose.ragdoll) {
-      this.pupilVelocity.x += (Math.random() - 0.5) * 0.9;
-      this.pupilVelocity.y += (Math.random() - 0.5) * 0.9;
-    }
-    this.pupilVelocity.multiplyScalar(Math.exp(-5 * dt));
-    this.pupilOffset.addScaledVector(this.pupilVelocity, dt * 0.5);
-    if (this.pupilOffset.length() > 0.032) this.pupilOffset.setLength(0.032);
-    for (const pupil of this.pupils) pupil.position.set(pupil.userData.side * 0.085 + this.pupilOffset.x, 0.045 + this.pupilOffset.y, -0.262);
-
+    this.middle.copy(j[J.Pelvis]!).lerp(j[J.Chest]!, 0.6);
+    const local = new THREE.Vector3();
+    const inverse = this.torso.quaternion.clone().invert();
     for (const limb of this.limbs) {
       const a = limb.from();
-      const b = limb.to();
-      const d = b.clone().sub(a);
-      const length = d.length();
-      limb.mesh.position.copy(a).addScaledVector(d, 0.5);
-      limb.mesh.scale.set(1, Math.max(0.01, length), 1);
-      if (length > 1e-4) limb.mesh.quaternion.setFromUnitVectors(UP, d.divideScalar(length));
+      local.copy(j[limb.to]!).sub(a);
+      const length = local.length();
+      limb.mesh.position.copy(a);
+      limb.mesh.scale.set(limb.thick, (length + limb.beyond) / limb.length, limb.thick);
+      // The twist follows the torso, only the direction follows the joint.
+      if (length > 1e-4) limb.mesh.quaternion.setFromUnitVectors(DOWN, local.divideScalar(length).applyQuaternion(inverse)).premultiply(this.torso.quaternion);
     }
-    this.handL.position.copy(j[J.HandL]!);
-    this.handR.position.copy(j[J.HandR]!);
-    this.shoes.forEach((shoe, i) => {
-      shoe.position.copy(j[i ? J.FootR : J.FootL]!);
-      shoe.quaternion.copy(pose.ragdoll ? this.torso.quaternion : facing);
-    });
 
     if (this.gadget !== pose.gadget) {
       this.gadget = pose.gadget;
       for (const child of [...this.gadgetHolder.children]) disposeTree(child);
       this.gadgetHolder.add(bake(gadgetModel(pose.gadget)));
     }
-    this.gadgetHolder.visible = !pose.carrying && !pose.ragdoll;
+    this.gadgetHolder.visible = !pose.carrying && !pose.ragdoll && !pose.cheer;
     this.gadgetHolder.position.copy(j[J.HandR]!);
     this.gadgetHolder.rotation.set(pose.pitch, pose.yaw, 0, 'YXZ');
     if (pose.firing) this.gadgetHolder.position.y += (Math.random() - 0.5) * 0.04;
@@ -344,22 +340,22 @@ export class Character {
     this.ring.visible = this.gem.visible = !!effect;
     if (effect) {
       (this.ring.material as THREE.MeshBasicMaterial).color.set(effect.color);
-      this.ring.position.set(this.torso.position.x, pose.y + 0.08, this.torso.position.z);
+      this.ring.position.set(this.middle.x, pose.y + 0.08, this.middle.z);
       this.ring.scale.setScalar(1 + Math.sin(time * 6) * 0.1);
-      this.gem.position.set(j[J.Head]!.x, j[J.Head]!.y + 0.72 + Math.sin(time * 3) * 0.05, j[J.Head]!.z);
+      this.gem.position.set(j[J.Head]!.x, j[J.Head]!.y + 0.92 + Math.sin(time * 3) * 0.05, j[J.Head]!.z);
       this.gem.rotation.y = time * 3;
     }
     const invincible = pose.effect === 'invincible';
 
     this.shield.visible = (pose.immune || pose.protected || invincible) && !pose.ragdoll;
     if (this.shield.visible) {
-      this.shield.position.copy(this.torso.position);
+      this.shield.position.copy(this.middle);
       this.shield.rotation.y = time * 2;
       const material = this.shield.material as THREE.MeshBasicMaterial;
       material.color.set(invincible ? EFFECTS.invincible.color : pose.protected ? '#7cf2e0' : '#ffffff');
       material.opacity = 0.2 + Math.sin(time * 14) * 0.1;
     }
-    this.tag.position.set(j[J.Head]!.x, j[J.Head]!.y + 0.46, j[J.Head]!.z);
+    this.tag.position.set(j[J.Head]!.x, j[J.Head]!.y + 0.68, j[J.Head]!.z);
   }
 
   dispose(): void {

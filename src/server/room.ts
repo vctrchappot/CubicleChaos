@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type { Balance } from '../shared/balance.ts';
-import { PLAYER_COLORS } from '../shared/content.ts';
+import { FIGURE_IDS, PLAYER_COLORS, isFigure } from '../shared/content.ts';
+import type { FigureId } from '../shared/content.ts';
 import { MAPS, MAP_RANDOM, MAP_ROTATE } from '../shared/maps/index.ts';
 import { MAX_PLAYERS, PROTOCOL_VERSION } from '../shared/protocol.ts';
 import type { ClientMessage, InputCmd, LobbyPlayer, Loadout, MatchSettings, Phase, ServerMessage } from '../shared/protocol.ts';
@@ -27,6 +28,7 @@ interface Member {
   id: number;
   name: string;
   color: string;
+  figure: FigureId;
   token: string;
   loadout: Loadout;
   bot: BotBrain | null;
@@ -138,6 +140,12 @@ export class Room {
         this.game?.setLoadout(member.id, member.loadout);
         this.lobbyDirty = true;
         break;
+      case 'figure':
+        if (isFigure(msg.figure)) {
+          member.figure = msg.figure;
+          this.broadcastLobby();
+        }
+        break;
       case 'settings':
         if (isHost && !this.game) this.updateSettings(msg.settings ?? {});
         break;
@@ -233,6 +241,7 @@ export class Room {
       member.device = peer.device;
       member.needsWorld = true;
       member.loadout = sanitizeLoadout(msg.loadout);
+      if (isFigure(msg.figure)) member.figure = msg.figure;
       this.game?.setActive(member.id, true);
       this.game?.setLoadout(member.id, member.loadout);
     } else {
@@ -242,6 +251,7 @@ export class Room {
         if (bot) this.remove(bot.id);
       }
       member = this.createMember(sanitizeName(msg.name), sanitizeLoadout(msg.loadout), null);
+      if (isFigure(msg.figure)) member.figure = msg.figure;
       member.connection = connection;
       member.local = peer.local;
       member.device = peer.device;
@@ -261,8 +271,13 @@ export class Room {
     let unique = name;
     for (let i = 2; taken.has(unique.toLowerCase()); i++) unique = `${name.slice(0, 15)} ${i}`;
     const used = new Set([...this.members.values()].map((m) => m.color));
+    // Newcomers without a choice get a figure nobody wears yet.
+    const worn = new Set([...this.members.values()].map((m) => m.figure));
+    const free = FIGURE_IDS.filter((f) => !worn.has(f));
+    const pool = free.length ? free : FIGURE_IDS;
     const id = this.nextId++;
     const member: Member = {
+      figure: pool[Math.floor(Math.random() * pool.length)]!,
       id, name: unique, color: PLAYER_COLORS.find((c) => !used.has(c)) ?? PLAYER_COLORS[id % PLAYER_COLORS.length]!,
       token: randomBytes(16).toString('hex'), loadout, bot, connection: null, local: false, device: '',
       disconnectedAt: 0, joinedAt: this.now() + id * 1e-6, ping: 0, needsWorld: true, lastPingTs: 0,
@@ -340,7 +355,7 @@ export class Room {
     return [...this.members.values()].map((m) => {
       const stats = this.game?.players.get(m.id)?.stats;
       return {
-        id: m.id, name: m.name, color: m.color, bot: !!m.bot, host: m.id === host, connected: !!m.bot || !!m.connection,
+        id: m.id, name: m.name, color: m.color, figure: m.figure, bot: !!m.bot, host: m.id === host, connected: !!m.bot || !!m.connection,
         loadout: m.loadout, score: stats?.score ?? 0, kos: stats?.kos ?? 0, deaths: stats?.deaths ?? 0,
         wins: stats?.wins ?? 0, ping: m.ping, bannable: this.bannable(m, hostMember),
       };

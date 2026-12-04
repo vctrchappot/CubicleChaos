@@ -1,8 +1,9 @@
 import type { Balance } from '../shared/balance.ts';
-import { GADGETS, GADGET_IDS } from '../shared/content.ts';
+import { FIGURES, FIGURE_IDS, GADGETS, GADGET_IDS } from '../shared/content.ts';
 import { EVENTS } from '../shared/events.ts';
 import { EFFECTS, EFFECT_IDS } from '../shared/powerups.ts';
-import type { GadgetId } from '../shared/content.ts';
+import type { FigureId, GadgetId } from '../shared/content.ts';
+import { portrait } from './render/portraits.ts';
 import type { LobbyPlayer, Loadout, MatchSettings, MatchSnap, SelfState, ServerMessage } from '../shared/protocol.ts';
 
 type LobbyMessage = Extract<ServerMessage, { t: 'lobby' }>;
@@ -38,6 +39,7 @@ export interface UiActions {
   ban(id: number): void;
   unban(ban: number): void;
   loadout(loadout: Loadout): void;
+  figure(figure: FigureId): void;
   resume(): void;
   leave(): void;
 }
@@ -52,6 +54,7 @@ export class Ui {
   private vignette = 0;
   private scoreKey = '';
   private peopleKey = '';
+  private figureKey = '';
   /** Position of the slot machine while a mystery box is rolling. */
   private reel = 0;
   private reelTimer = 0;
@@ -94,6 +97,26 @@ export class Ui {
       stepper.append(minus, el('output'), plus);
     }
     this.buildLoadouts();
+    for (const id of FIGURE_IDS) {
+      const button = el('button');
+      button.type = 'button';
+      button.dataset.figure = id;
+      button.append(el('img'), el('span', '', FIGURES[id]));
+      button.onclick = () => actions.figure(id);
+      $('figures').append(button);
+    }
+  }
+
+  /** Portraits wear the own colour, so they follow it. */
+  private renderFigures(): void {
+    const me = this.player(this.myId);
+    if (!me) return;
+    for (const button of $('figures').querySelectorAll('button')) button.classList.toggle('active', button.dataset.figure === me.figure);
+    if (me.color === this.figureKey) return;
+    this.figureKey = me.color;
+    for (const button of $('figures').querySelectorAll('button')) {
+      button.querySelector('img')!.src = portrait(button.dataset.figure as FigureId, me.color);
+    }
   }
 
   private buildLoadouts(): void {
@@ -190,6 +213,7 @@ export class Ui {
     const host = msg.hostId === this.myId;
     setText($('player-count'), `${msg.players.length}/12`);
     this.renderPeople(msg, host);
+    if (msg.phase === 'lobby') this.renderFigures();
 
     const s = msg.settings;
     for (const control of document.querySelectorAll<HTMLElement>('.segmented')) {
