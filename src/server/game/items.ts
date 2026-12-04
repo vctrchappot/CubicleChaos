@@ -3,12 +3,16 @@ import type { V3 } from '../../shared/math.ts';
 import { Button } from '../../shared/movement.ts';
 import type { ItemKind } from '../../shared/protocol.ts';
 import { applyHit, roundPos, stopReel } from './combat.ts';
+import { swapPlayers } from './gadgets/stamp.ts';
 import type { Game } from './game.ts';
 import { breakGlass, disturbProp } from './props.ts';
 import { playerCenter, playerEye, raycastPlayers, raycastProps, targetable } from './queries.ts';
 import type { Item, Player } from './types.ts';
 
 export const PUDDLE_RADIUS = 1.5;
+
+/** Flies straight and can be sent back. */
+export const isProjectile = (kind: ItemKind): boolean => kind === 'fist' || kind === 'plunger' || kind === 'stamp';
 
 export function spawnItem(game: Game, kind: ItemKind, owner: number, pos: V3, vel: V3, life: number): Item {
   const item: Item = { id: game.nextId(), kind, owner, pos: { ...pos }, vel: { ...vel }, age: 0, life, traveled: 0, stuck: false, lag: 0 };
@@ -64,7 +68,7 @@ function slip(game: Game, item: Item, p: Player): boolean {
 
 function updateProjectile(game: Game, item: Item, dt: number): void {
   const g = game.balance.gadgets;
-  const cfg = item.kind === 'fist' ? g.boxer : g.plunger;
+  const cfg = item.kind === 'fist' ? g.boxer : item.kind === 'stamp' ? g.stamp : g.plunger;
   const speed = length(item.vel);
   const dir = normalize(item.vel);
   const step = speed * dt;
@@ -83,6 +87,8 @@ function updateProjectile(game: Game, item: Item, dt: number): void {
         attacker: item.owner, source: 'boxer', damage: g.boxer.damage, ragdoll: g.boxer.ragdoll,
         impulse: add(scale(flat, g.boxer.knockback), v3(0, g.boxer.lift + clamp(dir.y * 8, -3, 8), 0)),
       });
+    } else if (item.kind === 'stamp') {
+      if (owner) swapPlayers(game, owner, target.player);
     } else if (owner) {
       const toOwner = normalize(sub(playerCenter(owner), playerCenter(target.player)));
       applyHit(game, target.player, {
@@ -98,7 +104,7 @@ function updateProjectile(game: Game, item: Item, dt: number): void {
     const body = found.prop.body;
     let v: V3 | null = null;
     if (item.kind === 'fist') v = add(scale(dir, g.boxer.propSpeed), v3(0, 4, 0));
-    else if (owner) v = add(scale(normalize(sub(playerEye(owner), body.translation())), g.plunger.propYankSpeed), v3(0, 4, 0));
+    else if (item.kind === 'plunger' && owner) v = add(scale(normalize(sub(playerEye(owner), body.translation())), g.plunger.propYankSpeed), v3(0, 4, 0));
     if (v) {
       body.setLinvel(v, true);
       found.prop.prevVel = v;
@@ -169,7 +175,7 @@ export function updateItems(game: Game, dt: number): void {
       game.items.delete(item.id);
       continue;
     }
-    if (item.kind === 'fist' || (item.kind === 'plunger' && !item.stuck)) {
+    if (isProjectile(item.kind) && !item.stuck) {
       updateProjectile(game, item, dt);
       continue;
     }
@@ -177,6 +183,12 @@ export function updateItems(game: Game, dt: number): void {
 
     if (!item.stuck) {
       updateFalling(game, item, dt);
+      // A landed blob spreads into a patch that lasts from now on.
+      if (item.stuck && item.kind === 'glueshot') {
+        item.kind = 'glue';
+        item.age = 0;
+        item.life = g.glue.lifetime;
+      }
       continue;
     }
     // A shattered support lets the item fall again.

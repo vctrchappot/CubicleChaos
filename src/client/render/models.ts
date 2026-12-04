@@ -92,6 +92,26 @@ export function gadgetModel(id: GadgetId): THREE.Group {
       cup.name = 'tip';
       return group(body, along(cylinder(0.022, 0.022, 0.12, '#c89a63', 0, mouth.y, mouth.z - 0.04)), cup);
     }
+    case 'stamp': return group(stampModel());
+    case 'hammer': {
+      const head = along(cylinder(0.1, 0.1, 0.26, '#e5484d', 0, 0.3, -0.12));
+      head.rotation.set(0, 0, Math.PI / 2);
+      const caps = [-1, 1].map((side) => {
+        const cap = cylinder(0.115, 0.115, 0.04, '#ffc53d', side * 0.15, 0.3, -0.12);
+        cap.rotation.z = Math.PI / 2;
+        return cap;
+      });
+      const handle = cylinder(0.03, 0.035, 0.36, '#ffc53d', 0, 0.12, -0.06);
+      handle.rotation.x = -0.35;
+      return group(handle, head, ...caps);
+    }
+    case 'glue':
+      return group(
+        along(cylinder(0.08, 0.1, 0.28, '#fbfaf7', 0, 0, -0.08)),
+        along(cylinder(0.103, 0.103, 0.11, '#ad7f58', 0, 0, -0.06)),
+        along(cylinder(0.03, 0.06, 0.07, '#f76b15', 0, 0, -0.26)),
+        along(cylinder(0.012, 0.025, 0.05, '#f76b15', 0, 0, -0.32)),
+      );
     case 'gravity': {
       const { body, mouth } = toyBody('gun-gravity');
       const core = sphere(0.062, '#7cf2e0', 0, mouth.y, mouth.z - 0.08, 1);
@@ -126,8 +146,39 @@ export function bananaModel(scale = 1): THREE.Group {
   return g;
 }
 
+/** Rubber stamp, face towards -Z. */
+function stampModel(): THREE.Group {
+  const parts = [
+    box(0.2, 0.15, 0.05, '#22252c', 0, 0, -0.2),
+    box(0.22, 0.17, 0.07, '#e93d82', 0, 0, -0.14),
+    cylinder(0.035, 0.05, 0.12, '#c89a63', 0, 0, -0.05),
+    sphere(0.075, '#c89a63', 0, 0, 0.04, 1),
+  ];
+  parts[2]!.rotation.x = Math.PI / 2;
+  return group(...parts);
+}
+
 export function itemModel(kind: ItemKind): THREE.Group {
   switch (kind) {
+    case 'stamp': {
+      const g = stampModel();
+      g.scale.setScalar(1.7);
+      return group(g);
+    }
+    case 'glueshot':
+      return group(sphere(0.13, '#f1d9a0', 0, 0, 0, 1), sphere(0.07, '#f1d9a0', 0.09, 0.05, 0.08, 0));
+    case 'glue': {
+      const material = new THREE.MeshLambertMaterial({ color: '#d9a441', transparent: true, opacity: 0.8, depthWrite: false });
+      const g = new THREE.Group();
+      // A few overlapping discs make a splat instead of a perfect circle.
+      for (const [x, z, r] of [[0, 0, 1.12], [0.75, 0.35, 0.5], [-0.65, 0.6, 0.42], [-0.5, -0.78, 0.45], [0.55, -0.7, 0.38]] as const) {
+        const disc = new THREE.Mesh(new THREE.CircleGeometry(r, 18), material);
+        disc.rotation.x = -Math.PI / 2;
+        disc.position.set(x, 0.018 + g.children.length * 0.002, z);
+        g.add(disc);
+      }
+      return g;
+    }
     case 'fist': {
       const g = group(box(0.56, 0.5, 0.46, '#e5484d'), box(0.56, 0.18, 0.22, '#c93338', 0, 0.27, -0.1), box(0.2, 0.28, 0.28, '#c93338', -0.36, -0.06, 0), box(0.4, 0.38, 0.14, '#ffffff', 0, 0, 0.3));
       for (let i = 0; i < 4; i++) {

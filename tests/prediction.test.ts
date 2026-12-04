@@ -11,12 +11,14 @@ import { goLive, join, newGame, place } from './helpers.ts';
 before(() => initPhysics());
 
 /** Drives client prediction and server over a simulated connection. */
-function simulate(latencyTicks: number, bunching: number, effect: EffectId | null = null) {
+function simulate(latencyTicks: number, bunching: number, effect: EffectId | null = null, glue = false) {
   const game = newGame();
   const player = join(game, 1);
   goLive(game);
   place(player, 1.7, 0, 2);
   if (effect) player.power = { id: effect, rolling: 0.5, left: 20, total: 20 };
+  // A patch right in the path of the first leg.
+  if (glue) game.items.set(1, { id: 1, kind: 'glue', owner: 9, pos: { x: 1.7, y: 0, z: -0.6 }, vel: { x: 0, y: 0, z: 0 }, age: 0, life: 6, traveled: 0, stuck: true, lag: 0 });
   const client = new Replica(DEFAULT_BALANCE);
   client.applyWorld({ t: 'world', ...game.worldState() });
 
@@ -78,3 +80,11 @@ for (const effect of ['speed', 'jump', 'slow', 'confused'] as const) {
     assert.ok(r.drift < 0.05, `final drift ${r.drift.toFixed(3)} m`);
   });
 }
+
+test('prediction walks through glue like the server', () => {
+  const free = simulate(3, 1);
+  const r = simulate(3, 1, null, true);
+  assert.ok(Math.abs(r.moved - free.moved) > 0.3, 'the patch changed the walk');
+  assert.ok(r.worst < 0.4, `worst correction ${r.worst.toFixed(3)} m`);
+  assert.ok(r.drift < 0.05, `final drift ${r.drift.toFixed(3)} m`);
+});

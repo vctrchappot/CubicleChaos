@@ -55,6 +55,13 @@ export interface SoftObstacle {
   height: number;
 }
 
+/** Glue and the like: slows down and holds the feet. */
+export interface StickyZone {
+  x: number; y: number; z: number;
+  radius: number;
+  speedMul: number;
+}
+
 export interface MoveEnv {
   world: CollisionWorld;
   pads: readonly PadZone[];
@@ -63,6 +70,7 @@ export interface MoveEnv {
   jumpMul?: number;
   /** Movement keys are inverted. */
   mirror?: boolean;
+  sticky?: readonly StickyZone[];
 }
 
 export interface MoveResult {
@@ -162,10 +170,18 @@ export function stepMovement(
   const wl = Math.hypot(wx, wz);
   if (wl > 0) { wx /= wl; wz /= wl; }
 
+  const stuck = s.ground
+    ? env.sticky?.find((z) => Math.hypot(s.x - z.x, s.z - z.z) < z.radius && Math.abs(s.y - z.y) < 0.4)
+    : undefined;
+  if (stuck) {
+    s.slide = 0;
+    s.jumpBuf = 0;
+  }
+
   const horizontal = Math.hypot(s.vx, s.vz);
   const crouchHeld = (buttons & Button.Crouch) !== 0;
 
-  if (pressed & Button.Crouch && s.ground && s.slide <= 0 && s.slideCd <= 0 && horizontal >= cfg.slideMinSpeed && s.stun <= 0) {
+  if (pressed & Button.Crouch && s.ground && s.slide <= 0 && s.slideCd <= 0 && horizontal >= cfg.slideMinSpeed && s.stun <= 0 && !stuck) {
     s.slide = cfg.slideTime;
     result.slideStarted = true;
     const boost = Math.max(horizontal, cfg.slideSpeed * env.speedMul) / horizontal;
@@ -186,7 +202,7 @@ export function stepMovement(
   let wishSpeed = s.crouch
     ? cfg.crouchSpeed
     : buttons & Button.Sprint && forward > 0 ? cfg.sprintSpeed : cfg.walkSpeed;
-  wishSpeed *= env.speedMul;
+  wishSpeed *= env.speedMul * (stuck?.speedMul ?? 1);
   if (wl === 0) wishSpeed = 0;
 
   const jumping = s.jumpBuf > 0 && s.coyote > 0;

@@ -60,7 +60,7 @@ export class ViewModel {
       this.current = state.gadget;
       if (this.model) disposeTree(this.model);
       this.model = gadgetModel(state.gadget);
-      this.model.scale.setScalar(state.gadget === 'banana' ? 0.45 : state.gadget === 'pad' ? 0.72 : 0.6);
+      this.model.scale.setScalar(state.gadget === 'banana' ? 0.45 : state.gadget === 'pad' ? 0.72 : state.gadget === 'hammer' ? 0.62 : 0.6);
       this.right.add(this.model);
       this.equip = 1;
     }
@@ -95,7 +95,9 @@ export class ViewModel {
         -0.23 + (Math.random() - 0.5) * jitter - (state.ready ? 0 : 0.035),
         -0.56 + this.kick * 0.12,
       );
-      this.right.rotation.set(this.kick * 0.28 + (state.overheated ? -0.25 : 0), 0.1, 0);
+      // The hammer is raised while winding up and comes down on the strike.
+      const swing = state.gadget !== 'hammer' ? this.kick * 0.28 : state.firing ? 0.7 : -this.kick * 1.1;
+      this.right.rotation.set(swing + (state.overheated ? -0.25 : 0), 0.1, 0);
       this.left.position.set(-0.24 + push * 0.18, -0.27 + push * 0.13, -0.4 - push * 0.35);
       this.left.rotation.set(push * 0.5, -0.2, 0);
       this.left.visible = this.shoveTime > 0;

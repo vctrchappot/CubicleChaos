@@ -30,14 +30,14 @@ const KO_VERBS: Record<string, string> = {
   banana: 'hat ausrutschen lassen:', pad: 'hat katapultiert:', plunger: 'hat abgepümpelt:', gravity: 'hat möbliert:',
   shove: 'hat weggeschubst:', prop: 'hat mit Büromaterial erledigt:', explosion: 'hat gesprengt:', bowling: 'hat umgekegelt:',
   fall: 'hat fliegen lassen:', impact: 'hat plattgemacht:', drain: 'hat ausgesessen:', slide: 'hat umgegrätscht:',
-  bounds: 'hat rausbefördert:',
+  bounds: 'hat rausbefördert:', stamp: 'hat strafversetzt:', hammer: 'hat plattgequietscht:',
 };
 const SELF_VERBS: Record<string, string> = {
   fall: 'ist abgestürzt', bounds: 'hat sich aus dem Staub gemacht', impact: 'hat sich selbst erledigt', explosion: 'hat sich gesprengt', drain: 'hat den Feueralarm verschlafen', host: 'wurde vom Host erledigt',
 };
 const HIT_WORDS: Record<string, [string, string]> = {
   boxer: ['POW!', '#ff6b6f'], prop: ['KLONK!', '#ffd53d'], shove: ['KLATSCH!', '#ffffff'], bowling: ['STRIKE!', '#7cf2e0'],
-  extinguisher: ['PFFFT!', '#ffffff'], plunger: ['PLOPP!', '#6cc4ff'], slide: ['GRÄTSCH!', '#ffffff'], taser: ['ZAPP!', '#ffe94a'],
+  extinguisher: ['PFFFT!', '#ffffff'], plunger: ['PLOPP!', '#6cc4ff'], slide: ['GRÄTSCH!', '#ffffff'], taser: ['ZAPP!', '#ffe94a'], hammer: ['QUIETSCH!', '#ff9ad5'],
 };
 
 /** Everything that happens once connected: rendering, prediction and feedback. */
@@ -231,7 +231,8 @@ export class Session {
         const word = HIT_WORDS[e.source];
         if (word && !(mine(e.target) && !snap.self?.ragdoll)) this.effects.word(word[0], e.pos, word[1], e.source === 'shove' ? 0.7 : 1);
         this.effects.burst(e.pos, { count: Math.min(24, 5 + e.damage), colors: ['#ffffff', '#ffd53d'], speed: 6, size: 0.08, life: 0.45 });
-        if (e.source === 'boxer' || e.source === 'prop' || e.source === 'bowling' || e.source === 'explosion') this.audio.play('punch', e.pos, e.damage / 22);
+        if (e.source === 'hammer') this.audio.play('squeak', e.pos);
+        else if (e.source === 'boxer' || e.source === 'prop' || e.source === 'bowling' || e.source === 'explosion') this.audio.play('punch', e.pos, e.damage / 22);
         else if (e.source === 'shove' || e.source === 'slide') this.audio.play('bonk', e.pos, 0.6);
         if (mine(e.target)) {
           this.ui.hurt(e.damage);
@@ -266,13 +267,13 @@ export class Session {
       case 'use': {
         const own = mine(e.id);
         const sounds: Partial<Record<string, string>> = {
-          boxer: 'boxer', extinguisher: 'extinguisher', banana: 'banana', pad: 'pad', plunger: 'plunger', gravity: 'gravity', shove: 'shove', throw: 'throw', grab: 'grab',
+          boxer: 'boxer', extinguisher: 'extinguisher', banana: 'banana', pad: 'pad', plunger: 'plunger', gravity: 'gravity', stamp: 'stamp', hammer: 'shove', glue: 'glue', shove: 'shove', throw: 'throw', grab: 'grab',
         };
         const sound = e.gadget === 'taser' ? (e.end ? 'zap' : undefined) : sounds[e.gadget];
         if (sound) this.audio.play(sound, own ? undefined : e.pos);
         if (own) {
           if (e.gadget === 'shove') this.viewModel.shove();
-          else if (e.gadget !== 'grab') this.viewModel.fire(e.gadget === 'banana' || e.gadget === 'pad' ? 0.6 : 1);
+          else if (e.gadget !== 'grab') this.viewModel.fire(e.gadget === 'banana' || e.gadget === 'pad' || e.gadget === 'glue' ? 0.6 : 1);
           if (e.gadget === 'boxer' || e.gadget === 'extinguisher') this.effects.shake(0.12);
         }
         if (e.gadget === 'taser' && e.end) {
@@ -335,6 +336,16 @@ export class Session {
         } else {
           this.ui.toast('Die Tasse steht wieder in der Mitte');
         }
+        break;
+      }
+      case 'swap': {
+        for (const at of [e.a, e.b]) {
+          this.effects.burst({ x: at.x, y: at.y + 1, z: at.z }, { count: 34, colors: ['#e93d82', '#ffffff', '#d6b3f2'], speed: 4, size: 0.1, life: 0.6, gravity: -2 });
+        }
+        this.effects.word('VERSETZT!', { x: e.b.x, y: e.b.y + 0.9, z: e.b.z }, '#e93d82', 1.1);
+        const own = mine(e.id) || mine(e.target);
+        this.audio.play('swap', own ? undefined : e.a);
+        if (own) this.ui.toast(mine(e.id) ? `Platz getauscht mit ${this.ui.player(e.target)?.name ?? ''}` : `${this.ui.player(e.id)?.name ?? ''} hat dich versetzt!`);
         break;
       }
       case 'coffee':
@@ -481,7 +492,7 @@ export class Session {
           speed: Math.hypot(m.vx, m.vz),
           ground: m.ground,
           slide: m.slide > 0,
-          firing: slot.id === 'blower' && !!(this.myFlags(snap!) & PlayerFlag.Firing),
+          firing: (slot.id === 'blower' || slot.id === 'hammer') && !!(this.myFlags(snap!) & PlayerFlag.Firing),
           overheated: slot.locked,
           ready: slot.cd <= 0.1 && slot.charges > 0,
         },
@@ -638,6 +649,11 @@ export class Session {
     for (const item of snap.items) {
       seen.add(item.id);
       let entry = this.items.get(item.id);
+      // A landed glue blob becomes a patch and needs another model.
+      if (entry && entry.kind !== item.k) {
+        this.removeItem(item.id);
+        entry = undefined;
+      }
       if (!entry) {
         entry = { model: itemModel(item.k), kind: item.k };
         this.scene.add(entry.model);
@@ -652,7 +668,10 @@ export class Session {
     const model = entry.model;
     model.position.set(item.p[0] + item.v[0] * offset, item.p[1] + item.v[1] * offset, item.p[2] + item.v[2] * offset);
     const speed = Math.hypot(...item.v);
-    if (item.k === 'fist' && speed > 0.1) {
+    if (item.k === 'stamp' && speed > 0.1) {
+      model.lookAt(model.position.x - item.v[0], model.position.y - item.v[1], model.position.z - item.v[2]);
+      model.rotateZ(this.time * 12);
+    } else if (item.k === 'fist' && speed > 0.1) {
       model.lookAt(model.position.x - item.v[0], model.position.y - item.v[1], model.position.z - item.v[2]);
     } else if (item.k === 'banana') {
       if (speed > 0.5) model.rotation.y += 0.25;

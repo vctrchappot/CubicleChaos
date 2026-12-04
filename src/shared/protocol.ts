@@ -143,7 +143,7 @@ export interface PlayerSnap {
 /** id, x, y, z, qx, qy, qz, qw */
 export type PropSnap = [number, number, number, number, number, number, number, number];
 
-export type ItemKind = 'fist' | 'plunger' | 'banana' | 'pad' | 'puddle';
+export type ItemKind = 'fist' | 'plunger' | 'banana' | 'pad' | 'puddle' | 'stamp' | 'glueshot' | 'glue';
 
 export interface ItemSnap {
   id: number;
@@ -204,6 +204,8 @@ export type GameEvent =
   | { k: 'bounce'; pos: V3 }
   | { k: 'deflect'; pos: V3 }
   | { k: 'coffee'; id: number; pos: V3 }
+  /** `id` stamped `target`; a and b are the places they now stand. */
+  | { k: 'swap'; id: number; target: number; a: V3; b: V3 }
   | { k: 'mug'; id: number; state: 'taken' | 'dropped' | 'home'; pos: V3 }
   | { k: 'powerup'; id: number; pos: V3 }
   | { k: 'effect'; id: number; effect: EffectId }

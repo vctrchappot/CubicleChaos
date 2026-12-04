@@ -109,6 +109,10 @@ export class Audio {
       case 'bounce': this.tone(o, 'sine', 160 * jitter, 620, 0.28, 0.45); this.tone(o, 'triangle', 320, 1000, 0.2, 0.15, 0.04); break;
       case 'plunger': this.tone(o, 'sine', 600, 120, 0.16, 0.35); this.hiss(o, 'bandpass', 900, 2400, 0.12, 0.2); break;
       case 'gravity': this.tone(o, 'sawtooth', 90, 360, 0.25, 0.14); this.tone(o, 'sine', 180, 720, 0.25, 0.25); break;
+      case 'stamp': this.tone(o, 'sine', 220, 70, 0.14, 0.5); this.hiss(o, 'lowpass', 1500, 300, 0.1, 0.35); break;
+      case 'swap': this.tone(o, 'sine', 300, 1400, 0.18, 0.3); this.tone(o, 'sine', 1400, 300, 0.18, 0.3, 0.17); break;
+      case 'squeak': this.tone(o, 'square', 900 * jitter, 2100, 0.09, 0.2); this.tone(o, 'square', 1900, 700, 0.16, 0.18, 0.09); this.tone(o, 'sine', 140, 60, 0.16, 0.5); break;
+      case 'glue': this.hiss(o, 'lowpass', 900, 150, 0.25, 0.5); this.tone(o, 'sine', 180, 90, 0.2, 0.25); break;
       case 'grab': this.tone(o, 'triangle', 340, 520, 0.08, 0.2); break;
       case 'throw': case 'shove': this.hiss(o, 'bandpass', 400, 1900, 0.16, 0.45); break;
       case 'slip': this.tone(o, 'sine', 400, 1600, 0.35, 0.35); this.tone(o, 'sine', 1600, 300, 0.3, 0.25, 0.35); break;

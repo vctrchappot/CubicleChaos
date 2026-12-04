@@ -55,7 +55,7 @@ export function createBot(game: { random: () => number }, skill: MatchSettings['
   const r = game.random;
   const first = GADGET_IDS[Math.floor(r() * GADGET_IDS.length)]!;
   // Every bot gets at least one direct attack.
-  const attacks: GadgetId[] = ['boxer', 'taser', 'extinguisher', 'plunger'];
+  const attacks: GadgetId[] = ['boxer', 'taser', 'extinguisher', 'plunger', 'hammer'];
   const others = attacks.filter((g) => g !== first);
   const second = others[Math.floor(r() * others.length)]!;
   return {
@@ -68,7 +68,7 @@ export function createBot(game: { random: () => number }, skill: MatchSettings['
 }
 
 const RANGES: Record<GadgetId, [number, number]> = {
-  boxer: [0, 11], taser: [0, 7.5], blower: [0, 7], extinguisher: [0, 5], banana: [2.5, 9], pad: [0, 5], plunger: [4, 15], gravity: [3, 14],
+  boxer: [0, 11], taser: [0, 7.5], blower: [0, 7], extinguisher: [0, 5], banana: [2.5, 9], pad: [0, 5], plunger: [4, 15], gravity: [3, 14], stamp: [6, 16], hammer: [0, 2.4], glue: [2.5, 9],
 };
 
 function chooseTarget(game: Game, p: Player): Player | null {
@@ -205,11 +205,12 @@ export function think(game: Game, p: Player, bot: BotBrain, dt: number): InputCm
   }
   if (!fetching) {
     const speed = gadget === 'boxer' ? game.balance.gadgets.boxer.projectileSpeed
-      : gadget === 'plunger' ? game.balance.gadgets.plunger.projectileSpeed : p.carry ? 22 : 0;
+      : gadget === 'plunger' ? game.balance.gadgets.plunger.projectileSpeed
+      : gadget === 'stamp' ? game.balance.gadgets.stamp.projectileSpeed : p.carry ? 22 : 0;
     const v = playerVelocity(target);
     const lead = speed ? distance / speed : 0;
     aim = v3(targetPoint.x + v.x * lead, targetPoint.y + (target.ragdoll ? v.y * lead * 0.5 : 0), targetPoint.z + v.z * lead);
-    if (gadget === 'banana' || gadget === 'pad') aim = v3(aim.x, target.move.y + (gadget === 'banana' ? 0.8 : 0), aim.z);
+    if (gadget === 'banana' || gadget === 'pad' || gadget === 'glue') aim = v3(aim.x, target.move.y + (gadget === 'pad' ? 0 : 0.8), aim.z);
     if (gadget === 'gravity' && p.carry) aim.y += distance * 0.03;
   }
   const error = bot.skill.aimError * (fetching ? 0.2 : 1);
@@ -246,7 +247,7 @@ export function think(game: Game, p: Player, bot: BotBrain, dt: number): InputCm
   const gl = Math.hypot(toGoal.x, toGoal.z) || 1;
   let mx = toGoal.x / gl;
   let mz = toGoal.z / gl;
-  const preferred = gadget === 'blower' || gadget === 'extinguisher' ? 2.5 : gadget === 'taser' ? 4 : 5.5;
+  const preferred = gadget === 'hammer' ? 1.2 : gadget === 'blower' || gadget === 'extinguisher' ? 2.5 : gadget === 'taser' ? 4 : 5.5;
   if (!box && !objective && direct && distance < preferred + 1) {
     const back = distance < preferred - 1.5 ? -0.6 : 0.15;
     const side = bot.strafe * 0.9;

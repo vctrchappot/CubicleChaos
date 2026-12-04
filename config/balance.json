@@ -152,6 +152,31 @@
       "maxMass": 45,
       "holdTime": 4,
       "dryCooldown": 0.35
+    },
+    "stamp": {
+      "cooldown": 6,
+      "projectileSpeed": 30,
+      "range": 18,
+      "radius": 0.4
+    },
+    "hammer": {
+      "cooldown": 1.9,
+      "windup": 0.25,
+      "range": 2.4,
+      "halfAngleDeg": 40,
+      "knockback": 13,
+      "lift": 7,
+      "damage": 20,
+      "ragdoll": 1.2,
+      "propSpeed": 15
+    },
+    "glue": {
+      "cooldown": 4,
+      "maxActive": 2,
+      "throwSpeed": 13,
+      "lifetime": 14,
+      "radius": 1.3,
+      "speedMul": 0.25
     }
   },
   "props": {

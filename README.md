@@ -120,6 +120,9 @@ selbst angreift.
 | Sprungkissen | Abkürzung, Falle, Katapult | gut sichtbar, nur eines |
 | Pümpel-Harpune | zieht dich an Wände oder andere zu dir | muss genau treffen |
 | Gravi-Sauger | greift Möbel aus der Distanz und feuert sie ab | ohne Gegenstand wirkungslos |
+| Versetzungsstempel | tauscht Platz und Schwung mit der getroffenen Person, auch im freien Fall | sichtbares Projektil, kein Schaden |
+| Quietschhammer | wirft alles um, was nah davorsteht | nur Nahkampf, holt hörbar aus |
+| Leimtube | klebrige Pfütze: kaum Tempo, kein Sprung | gut sichtbar, klebt alle fest, auch dich und dein Team |
 
 Dazu immer die Hände: greifen, werfen, schubsen. Gewicht und Tempo eines Gegenstands bestimmen die
 Wirkung. Gasflaschen explodieren, der Wasserspender hinterlässt eine rutschige Pfütze, Glas bricht.

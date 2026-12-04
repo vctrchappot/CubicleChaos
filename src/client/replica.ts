@@ -6,7 +6,7 @@ import { clamp, lerp, lerpAngle } from '../shared/math.ts';
 import { CROUCH_HEIGHT, STAND_HEIGHT, createMoveState, stepMovement } from '../shared/movement.ts';
 import { effectMovement } from '../shared/powerups.ts';
 import type { EffectId } from '../shared/powerups.ts';
-import type { MoveEnv, MoveResult, MoveState, PadZone, SoftObstacle } from '../shared/movement.ts';
+import type { MoveEnv, MoveResult, MoveState, PadZone, SoftObstacle, StickyZone } from '../shared/movement.ts';
 import { PlayerFlag, TICK } from '../shared/protocol.ts';
 import type { InputCmd, PlayerSnap, PropSnap, ServerMessage, Snapshot } from '../shared/protocol.ts';
 import type { CollisionWorld } from '../shared/world.ts';
@@ -166,6 +166,13 @@ export class Replica {
     return pads;
   }
 
+  private sticky(): StickyZone[] {
+    const cfg = this.balance.gadgets.glue;
+    return (this.latest?.items ?? [])
+      .filter((i) => i.k === 'glue')
+      .map((i) => ({ x: i.p[0], y: i.p[1], z: i.p[2], radius: cfg.radius, speedMul: cfg.speedMul }));
+  }
+
   private environment(myId: number): MoveEnv {
     const obstacles: SoftObstacle[] = [];
     for (const s of this.latest?.players ?? []) {
@@ -180,7 +187,7 @@ export class Replica {
       obstacles.push({ x: s[1], y: s[2] - 0.45, z: s[3], radius: 0.28, height: 0.9 });
     }
     const { jumpMul, mirror } = effectMovement(this.balance, this.effect);
-    return { world: this.world, pads: this.pads(), obstacles, speedMul: this.speedMul, jumpMul, mirror };
+    return { world: this.world, pads: this.pads(), obstacles, sticky: this.sticky(), speedMul: this.speedMul, jumpMul, mirror };
   }
 
   private simulate(state: MoveState, cmd: InputCmd, env: MoveEnv): MoveResult {

@@ -1,5 +1,5 @@
 import { add, clamp, scale, v3 } from '../../../shared/math.ts';
-import { deflectItem } from '../items.ts';
+import { deflectItem, isProjectile } from '../items.ts';
 import { activeEffect, effectTuning } from '../powerups.ts';
 import { playersInCone, propsInCone } from '../queries.ts';
 import type { GadgetBehaviour } from './types.ts';
@@ -64,9 +64,9 @@ export const blower: GadgetBehaviour = {
       const dz = item.pos.z - eye.z;
       const d = Math.hypot(dx, dy, dz);
       if (d > cfg.range || d < 0.05 || (dx * dir.x + dy * dir.y + dz * dir.z) / d < Math.cos(halfAngle)) continue;
-      if (item.kind === 'fist' || item.kind === 'plunger') {
+      if (isProjectile(item.kind)) {
         deflectItem(game, item, player, dir, cfg.deflectSpeedMul);
-      } else if (item.kind === 'banana') {
+      } else if (item.kind === 'banana' || item.kind === 'glueshot') {
         item.stuck = false;
         item.vel = v3((dx / d) * 7, 3, (dz / d) * 7);
         item.pos.y += 0.05;

@@ -7,7 +7,7 @@ import { MAPS, MAP_RANDOM, MAP_ROTATE, createCollisionWorld, getMap, insideMap }
 import type { GameMap, LaunchPad } from '../../shared/maps/types.ts';
 import { add, clamp, makeRandom, round, scale, v3, viewDir } from '../../shared/math.ts';
 import { Button, createMoveState, heightOf, stepMovement } from '../../shared/movement.ts';
-import type { SoftObstacle } from '../../shared/movement.ts';
+import type { SoftObstacle, StickyZone } from '../../shared/movement.ts';
 import { effectMovement } from '../../shared/powerups.ts';
 import { PlayerFlag, SNAPSHOT_EVERY, TICK } from '../../shared/protocol.ts';
 import type {
@@ -435,6 +435,15 @@ export class Game {
     return pads;
   }
 
+  private stickyZones(): StickyZone[] {
+    const cfg = this.balance.gadgets.glue;
+    const zones: StickyZone[] = [];
+    for (const item of this.items.values()) {
+      if (item.kind === 'glue' && item.stuck) zones.push({ ...item.pos, radius: cfg.radius, speedMul: cfg.speedMul });
+    }
+    return zones;
+  }
+
   private obstaclesFor(self: Player): SoftObstacle[] {
     const list: SoftObstacle[] = [];
     for (const o of this.players.values()) {
@@ -492,7 +501,7 @@ export class Game {
     const fx = effectMovement(this.balance, activeEffect(p));
     const result = stepMovement(
       p.move, frozen ? 0 : buttons, p.yaw, TICK,
-      { world: this.world, pads: this.activePads(), obstacles: this.obstaclesFor(p), ...fx, speedMul: this.speedMulOf(p) },
+      { world: this.world, pads: this.activePads(), obstacles: this.obstaclesFor(p), sticky: this.stickyZones(), ...fx, speedMul: this.speedMulOf(p) },
       this.movement,
     );
     for (const id of result.glass) breakGlass(this, id, v3(p.move.vx, p.move.vy, p.move.vz));

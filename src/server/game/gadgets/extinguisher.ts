@@ -1,6 +1,6 @@
 import { add, clamp, normalize, scale, v3 } from '../../../shared/math.ts';
 import { applyHit, roundPos } from '../combat.ts';
-import { deflectItem } from '../items.ts';
+import { deflectItem, isProjectile } from '../items.ts';
 import { breakGlass, disturbProp } from '../props.ts';
 import { playersInCone, propsInCone } from '../queries.ts';
 import type { GadgetBehaviour } from './types.ts';
@@ -35,7 +35,7 @@ export const extinguisher: GadgetBehaviour = {
       disturbProp(game, hit.target, 8);
     }
     for (const item of game.items.values()) {
-      if (item.kind !== 'fist' && item.kind !== 'plunger') continue;
+      if (!isProjectile(item.kind)) continue;
       const d = Math.hypot(item.pos.x - eye.x, item.pos.y - eye.y, item.pos.z - eye.z);
       if (d < cfg.range) deflectItem(game, item, player, dir, 1);
     }
