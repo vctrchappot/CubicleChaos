@@ -11,6 +11,7 @@ import { cleanHost, describeClient, describeClose, entry } from './log.ts';
 import type { Log } from './log.ts';
 import { Room } from './room.ts';
 import type { Peer } from './room.ts';
+import { warmUp } from './warmup.ts';
 
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -110,6 +111,7 @@ export async function startServer(
 ): Promise<RunningServer> {
   const log = options.log ?? (() => {});
   await initPhysics();
+  warmUp(options.balance);
   const clientDir = normalize(options.clientDir);
   const http = createServer((request, response) => {
     // Only the page itself: shows who found the server, even without joining.
