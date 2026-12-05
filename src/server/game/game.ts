@@ -7,6 +7,7 @@ import type { EventId } from '../../shared/events.ts';
 import { MAPS, MAP_RANDOM, MAP_ROTATE, createCollisionWorld, getMap, insideMap } from '../../shared/maps/index.ts';
 import type { GameMap, LaunchPad } from '../../shared/maps/types.ts';
 import { add, clamp, makeRandom, round, scale, v3, viewDir } from '../../shared/math.ts';
+import { believedDelay } from '../anticheat.ts';
 import { airlockSnap, createAirlock, updateAirlock } from './airlock.ts';
 import type { AirlockState } from './airlock.ts';
 import { Button, createMoveState, heightOf, stepMovement } from '../../shared/movement.ts';
@@ -240,7 +241,7 @@ export class Game {
       move: createMoveState(0, 1, 0), yaw: 0, pitch: 0, slot: 0, nerves: this.balance.combat.maxNerves,
       alive: false, ragdoll: null, immunity: 0, protection: 0, lastHit: null, lastDamage: -100,
       gadgets: this.createGadgets(loadout), carry: 0, carryMode: 'hands', carryTime: 0, charge: 0, charging: false,
-      shoveCd: 0, respawnTimer: 0, power: null, streak: 0, multi: 0, lastKoTime: -100, nemesis: 0, emote: null, emoteTime: -100, outside: 0, bodyTimer: 0, reel: null, inputs: [], inputCredit: 0, starve: 0,
+      shoveCd: 0, respawnTimer: 0, power: null, streak: 0, multi: 0, lastKoTime: -100, nemesis: 0, emote: null, emoteTime: -100, outside: 0, bodyTimer: 0, reel: null, inputs: [], inputCredit: 0, viewLag: 0.15, starve: 0,
       prevButtons: 0, firing: false, ack: 0, history: [], contact: new Map(),
       stats: { score: 0, roundScore: 0, kos: 0, deaths: 0, wins: 0 },
     };
@@ -282,6 +283,11 @@ export class Game {
     p.inputs.length = 0;
     p.ack = 0;
     if (!active) {
+      // Pulling the plug right after being hit does not save anybody.
+      const hit = p.lastHit;
+      if (this.phase === 'playing' && targetable(p) && hit && hit.id !== p.id && this.time - hit.time <= this.balance.combat.killCreditWindow) {
+        knockOut(this, p, 0, hit.source, false);
+      }
       dropCarried(this, p);
       removeRagdoll(this, p);
       p.reel = null;
@@ -677,7 +683,8 @@ export class Game {
       return;
     }
     const frozen = this.phase === 'countdown';
-    const viewTime = Number.isFinite(cmd.viewTime) ? clamp(cmd.viewTime, this.time - MAX_LAG_COMPENSATION, this.time) : this.time;
+    // Not a number means nothing is claimed, as for someone whose connection is stalling.
+    const viewTime = Number.isFinite(cmd.viewTime) ? this.time - believedDelay(p, clamp(this.time - cmd.viewTime, 0, MAX_LAG_COMPENSATION)) : this.time;
 
     if (!frozen) {
       // Spawn protection ends with the first attack, whatever the weapon.
@@ -737,7 +744,7 @@ export class Game {
       if (p.inputs.length === 0) {
         // A stalled connection must not leave someone frozen in mid-air.
         if (++p.starve > 20) {
-          this.processInput(p, { seq: p.ack, buttons: 0, yaw: p.yaw, pitch: p.pitch, slot: p.slot, viewTime: this.time });
+          this.processInput(p, { seq: p.ack, buttons: 0, yaw: p.yaw, pitch: p.pitch, slot: p.slot, viewTime: NaN });
         }
         continue;
       }

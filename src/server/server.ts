@@ -180,7 +180,11 @@ export async function startServer(
     });
     socket.on('message', (data) => {
       alive = true;
-      if (--budget < 0) return;
+      if (--budget < 0) {
+        // Once per second is enough to count it.
+        if (budget === -1) room.flooded(socket, memberId);
+        return;
+      }
       try {
         memberId = room.receive(socket, memberId, data.toString(), peer);
       } catch (error) {

@@ -275,6 +275,27 @@ Der Host hat in der Lobby und während des Matches im Menü (`Esc`) diese Knöpf
 Den Server-Rechner und das eigene Gerät kann man nicht bannen. Die Sperre hängt an der IP-Adresse;
 wer eine neue bekommt (anderes WLAN, Hotspot), kommt wieder rein.
 
+### Anti-Cheat
+
+Der Server rechnet Bewegung, Treffer, Abklingzeiten und Tempo selbst. Ein veränderter Client kann
+also nur bei dem lügen, was er schickt. Geprüft wird ausschliesslich, was das echte Spiel **nie**
+tut; wie gut jemand zielt, wird nicht bewertet.
+
+| Versuch | Folge |
+|---|---|
+| Unmögliche oder kaputte Daten, endloses Umschalten in der Lobby | wird verworfen, bei Häufung entfernt |
+| Zu viele Eingaben (Speedhack) | bringt kein Tempo, nach rund 30 s entfernt |
+| Nachrichtenflut | entfernt |
+| Sprung-Makro zum schnelleren Aufstehen | zählt nicht schneller als ein flinker Daumen |
+| Treffer weit in der Vergangenheit (Lag-Trick) | wird auf die übliche Verzögerung begrenzt |
+| Seite neu laden, um dem K.O. zu entgehen | zählt trotzdem als K.O. |
+
+Wer entfernt wird, steht im Terminal, und der Host sieht eine Zeile im Chat. Die Person darf wieder
+beitreten; wer es übertreibt, den sperrt der Host mit **Bannen**. Wer am Server-Rechner spielt, wird
+nur vermerkt.
+
+**Nicht erkannt** werden Aimbots und Wallhacks.
+
 ### Lobby und Verbindung
 
 Jedes Gerät kann nur **einmal** mitspielen, erkannt an seiner IP-Adresse. Ein zweiter Browser oder

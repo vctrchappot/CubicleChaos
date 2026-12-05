@@ -2,6 +2,7 @@ import { add, clamp, length, scale, v3 } from '../../shared/math.ts';
 import type { V3 } from '../../shared/math.ts';
 import { Button, CROUCH_HEIGHT, STAND_HEIGHT, createMoveState, heightOf, isSpaceFree } from '../../shared/movement.ts';
 import type { HitSource, StreakKind } from '../../shared/protocol.ts';
+import { WRIGGLE_GAP } from '../anticheat.ts';
 import type { Game } from './game.ts';
 import { activeEffect, effectTuning } from './powerups.ts';
 import { dropCarried } from './hands.ts';
@@ -102,7 +103,7 @@ export function startRagdoll(game: Game, p: Player, velocity: V3, duration: numb
     ? v3((velocity.z / speed) * spinScale + (r() - 0.5) * 3, (r() - 0.5) * 4, (-velocity.x / speed) * spinScale + (r() - 0.5) * 3)
     : v3((r() - 0.5) * 6, (r() - 0.5) * 4, (r() - 0.5) * 6);
   const body = game.physics.createRagdoll(center, velocity, spin);
-  p.ragdoll = { body, time: 0, duration: Math.min(duration, game.balance.combat.maxRagdoll), prevVel: { ...velocity }, lastBonk: 0, still: 0 };
+  p.ragdoll = { body, time: 0, duration: Math.min(duration, game.balance.combat.maxRagdoll), wriggled: -1, prevVel: { ...velocity }, lastBonk: 0, still: 0 };
   m.slide = 0;
 }
 
@@ -195,9 +196,10 @@ export function updateRagdoll(game: Game, p: Player, dt: number): void {
   }
 }
 
-/** Mashing jump shortens the ragdoll a little. */
+/** Mashing jump shortens the ragdoll a little. A macro gets no further than a quick thumb. */
 export function wriggle(game: Game, p: Player, pressed: number): void {
-  if (p.ragdoll && pressed & Button.Jump) {
+  if (p.ragdoll && pressed & Button.Jump && p.ragdoll.time - p.ragdoll.wriggled >= WRIGGLE_GAP) {
+    p.ragdoll.wriggled = p.ragdoll.time;
     p.ragdoll.duration = Math.max(game.balance.combat.minRagdoll, p.ragdoll.duration - game.balance.combat.wriggleStep);
   }
 }

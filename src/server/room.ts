@@ -7,13 +7,11 @@ import { CHAT_LENGTH, MAX_PLAYERS, MODE_IDS, MODE_NAMES, PROTOCOL_VERSION, ROUND
 import type { ClientMessage, InputCmd, LobbyPlayer, Loadout, MatchSettings, Phase, ServerMessage, Snapshot, Team } from '../shared/protocol.ts';
 import { BOT_NAMES, createBot } from './game/bots.ts';
 import type { BotBrain } from './game/bots.ts';
+import { Guard, honestInput } from './anticheat.ts';
 import { Game, sanitizeLoadout } from './game/game.ts';
 import { MODES } from './game/modes/index.ts';
 import { duration, entry } from './log.ts';
 import type { Log } from './log.ts';
-
-/** A number from the network; anything else becomes NaN, which the game ignores. */
-const finite = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) ? value : NaN);
 
 /** Where a connection comes from. */
 export interface Peer {
@@ -54,6 +52,7 @@ interface Member {
   lastPingTs: number;
   /** When the last few chat messages were sent, against flooding. */
   chatTimes: number[];
+  guard: Guard;
 }
 
 /** A device the host has locked out; lasts until the server stops. */
@@ -134,27 +133,45 @@ export class Room {
 
   /** Handles one raw message. Returns the member id bound to this connection. */
   receive(connection: Connection, memberId: number, raw: string, peer: Peer): number {
-    let msg: ClientMessage;
+    let msg: ClientMessage | null = null;
     try {
       msg = JSON.parse(raw) as ClientMessage;
     } catch {
-      return memberId;
+      // Counted below.
     }
-    if (!msg || typeof msg !== 'object') return memberId;
-    if (msg.t === 'hello') return memberId || this.join(connection, msg, peer);
+    if (msg && typeof msg === 'object' && msg.t === 'hello') return memberId || this.join(connection, msg, peer);
 
     const member = this.members.get(memberId);
     if (!member || member.connection !== connection) return memberId;
+    if (!msg || typeof msg !== 'object') {
+      this.judge(member, member.guard.strike(this.now()));
+      return memberId;
+    }
     const isHost = this.hostId() === member.id;
+    // Each of these is passed on to everybody, so nobody gets to flip them endlessly.
+    if (msg.t === 'figure' || msg.t === 'team' || msg.t === 'loadout') {
+      const reason = member.guard.change(this.now());
+      if (reason !== undefined) {
+        this.judge(member, reason);
+        return memberId;
+      }
+    }
 
     switch (msg.t) {
       case 'in': {
-        const c = msg.c as Partial<InputCmd> | undefined;
-        if (!c || typeof c.seq !== 'number' || typeof c.buttons !== 'number') break;
+        const c: unknown = msg.c;
+        if (!honestInput(c)) {
+          this.judge(member, member.guard.strike(this.now()));
+          break;
+        }
+        const reason = member.guard.input(this.now());
+        if (reason) {
+          this.judge(member, reason);
+          break;
+        }
         this.game?.queueInput(member.id, {
           // The view direction is wrapped: a huge angle would turn into "no number" for everybody else.
-          seq: int(c.seq, 0, Number.MAX_SAFE_INTEGER, 0), buttons: c.buttons, yaw: finite(c.yaw) % (Math.PI * 2),
-          pitch: finite(c.pitch), slot: c.slot === 1 ? 1 : 0, viewTime: finite(c.viewTime),
+          seq: c.seq, buttons: c.buttons, yaw: c.yaw % (Math.PI * 2), pitch: c.pitch, slot: c.slot, viewTime: c.viewTime,
         });
         break;
       }
@@ -228,8 +245,29 @@ export class Room {
           this.broadcastLobby();
         }
         break;
+      default:
+        this.judge(member, member.guard.strike(this.now()));
     }
     return memberId;
+  }
+
+  /** A connection sent more in one second than it is allowed to. */
+  flooded(connection: Connection, memberId: number): void {
+    const member = this.members.get(memberId);
+    if (member?.connection === connection) this.judge(member, member.guard.flood(this.now()));
+  }
+
+  /** Removes whoever the anti-cheat has caught and tells the host. */
+  private judge(member: Member, reason: string | null): void {
+    if (!reason) return;
+    member.guard = new Guard();
+    // Whoever sits at the server could change the server itself; only note it.
+    const outcome = member.local ? 'nur vermerkt (Server-Rechner)' : 'entfernt';
+    this.log(entry('!', member.name, `Anti-Cheat: ${reason} · ${outcome} · Gerät ${member.device}`));
+    if (member.local) return;
+    this.eject(member, `Vom Anti-Cheat entfernt: ${reason}.`);
+    const host = this.members.get(this.hostId());
+    if (host) this.send(host, { t: 'chat', id: 0, name: 'Anti-Cheat', color: '#ff4d5e', text: `${member.name} entfernt: ${reason}` });
   }
 
   private chat(member: Member, raw: unknown): void {
@@ -315,6 +353,7 @@ export class Room {
       member.local = peer.local;
       member.device = peer.device;
       member.needsWorld = true;
+      member.guard = new Guard();
       member.loadout = sanitizeLoadout(msg.loadout);
       if (isFigure(msg.figure)) member.figure = msg.figure;
       this.game?.setActive(member.id, true);
@@ -360,7 +399,7 @@ export class Room {
       figure: pool[Math.floor(Math.random() * pool.length)]!, team: -1,
       id, name: unique, color: PLAYER_COLORS.find((c) => !used.has(c)) ?? PLAYER_COLORS[id % PLAYER_COLORS.length]!,
       token: randomBytes(16).toString('hex'), loadout, bot, connection: null, local: false, device: '',
-      disconnectedAt: 0, connectedAt: 0, joinedAt: this.now() + id * 1e-6, ping: 0, needsWorld: true, lastPingTs: 0, chatTimes: [],
+      disconnectedAt: 0, connectedAt: 0, joinedAt: this.now() + id * 1e-6, ping: 0, needsWorld: true, lastPingTs: 0, chatTimes: [], guard: new Guard(),
     };
     this.members.set(id, member);
     return member;

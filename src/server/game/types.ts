@@ -11,6 +11,8 @@ export interface Ragdoll {
   body: RAPIER.RigidBody;
   time: number;
   duration: number;
+  /** When the last struggle counted, in seconds since going down. */
+  wriggled: number;
   prevVel: V3;
   lastBonk: number;
   /** How long the body has been (almost) motionless. */
@@ -89,6 +91,8 @@ export interface Player {
   reel: { point: V3; time: number; item: number } | null;
   inputs: InputCmd[];
   inputCredit: number;
+  /** The usual delay between what this player sees and the server. */
+  viewLag: number;
   starve: number;
   prevButtons: number;
   firing: boolean;
