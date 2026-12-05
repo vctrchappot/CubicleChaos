@@ -366,6 +366,14 @@ function site(d: Decoration, swing: Swing | undefined): THREE.Group {
   return bake(group(...parts));
 }
 
+interface Pane {
+  id: number;
+  armored: boolean;
+  center: THREE.Vector3;
+  glass: THREE.BufferGeometry;
+  frame: THREE.BufferGeometry;
+}
+
 interface Door {
   pane: number;
   leaves: THREE.Object3D[];
@@ -383,7 +391,13 @@ export class Level {
   private readonly doors: Door[] = [];
   private alarm = -1;
   private lastTime = 0;
-  private readonly panes: THREE.Mesh[] = [];
+  private readonly panes: Pane[] = [];
+  /** All windows in three meshes: plain glass, hull glass and frames. */
+  private readonly windows: THREE.Mesh[];
+  private shownPanes: string | null = null;
+  /** Parts of the building that never move, merged once everything is placed. */
+  private readonly still: THREE.Mesh[] = [];
+  private readonly lamps: THREE.BufferGeometry[] = [];
   private readonly coffee: THREE.Group[] = [];
   private readonly mystery: THREE.Group[] = [];
   private readonly pads: THREE.Object3D[] = [];
@@ -428,24 +442,30 @@ export class Level {
     const glass = new THREE.MeshLambertMaterial({ color: '#bfe9ff', transparent: true, opacity: 0.2, depthWrite: false, side: THREE.DoubleSide });
     const hullGlass = new THREE.MeshLambertMaterial({ color: '#5fd8ff', transparent: true, opacity: 0.05, depthWrite: false, side: THREE.DoubleSide });
     const frame = new THREE.MeshLambertMaterial({ color: '#b4bcc9', flatShading: true });
+    this.windows = [glass, hullGlass, frame].map((material) => new THREE.Mesh(new THREE.BufferGeometry(), material));
+    this.root.add(...this.windows);
     const doorPanes = new Set(map.airlocks?.map((a) => a.pane));
     for (const airlock of map.airlocks ?? []) this.addDoor(airlock);
     for (const pane of map.glass) {
       if (doorPanes.has(pane.glass)) continue;
-      const g = new THREE.BoxGeometry(pane.x1 - pane.x0, pane.y1 - pane.y0, pane.z1 - pane.z0);
-      // Hull windows are clearer, so that space does not turn grey.
-      const m = new THREE.Mesh(g, pane.armored ? hullGlass : glass);
-      m.position.set((pane.x0 + pane.x1) / 2, (pane.y0 + pane.y1) / 2, (pane.z0 + pane.z1) / 2);
-      m.add(new THREE.Mesh(paneFrame(pane), frame));
-      this.root.add(m);
-      this.panes[pane.glass] = m;
+      const center = new THREE.Vector3((pane.x0 + pane.x1) / 2, (pane.y0 + pane.y1) / 2, (pane.z0 + pane.z1) / 2);
+      this.panes.push({
+        id: pane.glass,
+        // Hull windows are clearer, so that space does not turn grey.
+        armored: !!pane.armored,
+        center,
+        glass: new THREE.BoxGeometry(pane.x1 - pane.x0, pane.y1 - pane.y0, pane.z1 - pane.z0).translate(center.x, center.y, center.z),
+        frame: paneFrame(pane).translate(center.x, center.y, center.z),
+      });
     }
+    this.glaze(new Set());
 
     for (const d of map.decorations) {
       if (d.kind === 'site') this.root.add(site(d, map.swing));
       else this.decorate(d);
     }
     this.furnish(map.decorations);
+    this.mergeStill();
     for (const spot of map.coffee) {
       const cup = bake(coffeeModel());
       cup.position.set(spot.x, spot.y + 0.35, spot.z);
@@ -454,19 +474,17 @@ export class Level {
       this.coffee.push(cup);
     }
     const mark = textTexture('?', { size: 96, color: '#ffffff', stroke: '#7a4b00' });
+    // The question mark floats in front of every side.
+    const questionMarks = mergeGeometries([0, 1, 2, 3].map((side) => {
+      const yaw = (side * Math.PI) / 2;
+      return new THREE.PlaneGeometry(0.4 * mark.aspect, 0.4).rotateY(yaw).translate(Math.sin(yaw) * 0.285, 0, Math.cos(yaw) * 0.285);
+    }));
+    const markMaterial = new THREE.MeshBasicMaterial({ map: mark.texture, transparent: true });
     for (const spot of map.mystery) {
       const cube = box(0.55, 0.55, 0.55, '#ffc53d');
       cube.material = mat('#ffc53d', '#6b4a00');
-      for (let corner = 0; corner < 8; corner++) {
-        cube.add(box(0.11, 0.11, 0.11, '#fff3c4', corner & 1 ? 0.23 : -0.23, corner & 2 ? 0.23 : -0.23, corner & 4 ? 0.23 : -0.23));
-      }
-      // The question mark floats in front of every side.
-      for (let side = 0; side < 4; side++) {
-        const face = new THREE.Mesh(new THREE.PlaneGeometry(0.4 * mark.aspect, 0.4), new THREE.MeshBasicMaterial({ map: mark.texture, transparent: true }));
-        face.rotation.y = (side * Math.PI) / 2;
-        face.position.set(Math.sin(face.rotation.y) * 0.285, 0, Math.cos(face.rotation.y) * 0.285);
-        cube.add(face);
-      }
+      const corners = Array.from({ length: 8 }, (_, i) => box(0.11, 0.11, 0.11, '#fff3c4', i & 1 ? 0.23 : -0.23, i & 2 ? 0.23 : -0.23, i & 4 ? 0.23 : -0.23));
+      cube.add(bake(group(...corners)), new THREE.Mesh(questionMarks.clone(), markMaterial));
       const holder = group(cube);
       holder.position.set(spot.x, spot.y + 0.75, spot.z);
       holder.userData.baseY = spot.y + 0.75;
@@ -557,15 +575,10 @@ export class Level {
   private decorate(d: Decoration): void {
     if (d.kind === 'lamp') {
       const frame = box(2.32, 0.07, 0.62, '#c9ccd2', d.x, d.y + 0.01, d.z);
-      frame.castShadow = false;
-      const lamp = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.04, 0.5), new THREE.MeshBasicMaterial({ color: '#fffdf2' }));
-      lamp.position.set(d.x, d.y - 0.03, d.z);
-      lamp.name = 'lamp';
-      this.root.add(frame, lamp);
+      this.still.push(frame);
+      this.lamps.push(new THREE.BoxGeometry(2.2, 0.04, 0.5).translate(d.x, d.y - 0.03, d.z));
     } else if (d.kind === 'beam') {
-      const beam = box(d.w!, d.h!, d.d!, '#d9d4ca', d.x, d.y, d.z);
-      beam.castShadow = false;
-      this.root.add(beam);
+      this.still.push(box(d.w!, d.h!, d.d!, '#d9d4ca', d.x, d.y, d.z));
     } else if (d.kind === 'duct') {
       this.root.add(duct(d));
     } else if (d.kind === 'reactor') {
@@ -610,7 +623,7 @@ export class Level {
       const hoop = group(box(1.5, 1, 0.08, '#ffffff'), box(0.55, 0.4, 0.09, '#e5484d'), box(0.45, 0.3, 0.095, '#ffffff'), box(0.12, 0.06, 0.12, '#f76b15', 0, -0.3, 0.07), rim, net);
       hoop.position.set(d.x, d.y, d.z);
       hoop.rotation.y = d.yaw ?? 0;
-      this.root.add(hoop);
+      this.root.add(bake(hoop));
     } else if (d.kind === 'city') {
       this.root.add(skyline(d.y));
       this.tower(d);
@@ -621,9 +634,38 @@ export class Level {
   private tower(d: Decoration): void {
     const width = d.w!;
     const depth = d.d!;
-    this.root.add(box(width, 58, depth, '#6c7d96', 0, -30, 0));
-    for (let i = 1; i < 14; i++) this.root.add(box(width + 0.3, 0.5, depth + 0.3, '#d9dee6', 0, -i * 4, 0));
-    if (d.text === 'antenna') this.root.add(cylinder(0.12, 0.12, 4, '#e5484d', -17, 9.8, -12));
+    this.still.push(box(width, 58, depth, '#6c7d96', 0, -30, 0));
+    for (let i = 1; i < 14; i++) this.still.push(box(width + 0.3, 0.5, depth + 0.3, '#d9dee6', 0, -i * 4, 0));
+    if (d.text === 'antenna') this.still.push(cylinder(0.12, 0.12, 4, '#e5484d', -17, 9.8, -12));
+  }
+
+  /** Ceiling lamps, beams and the tower below: one mesh each instead of dozens. */
+  private mergeStill(): void {
+    if (this.still.length) {
+      const merged = bake(group(...this.still));
+      // None of this should keep the sun out.
+      for (const part of merged.children) part.castShadow = false;
+      this.root.add(merged);
+    }
+    if (!this.lamps.length) return;
+    const lamps = new THREE.Mesh(mergeGeometries(this.lamps), new THREE.MeshBasicMaterial({ color: '#fffdf2' }));
+    lamps.name = 'lamp';
+    this.root.add(lamps);
+    for (const g of this.lamps) g.dispose();
+  }
+
+  /** Puts the windows together again, leaving out the broken ones. */
+  private glaze(broken: ReadonlySet<number>): void {
+    const standing = this.panes.filter((p) => !broken.has(p.id));
+    const key = standing.map((p) => p.id).join();
+    if (key === this.shownPanes) return;
+    this.shownPanes = key;
+    const parts = [standing.filter((p) => !p.armored).map((p) => p.glass), standing.filter((p) => p.armored).map((p) => p.glass), standing.map((p) => p.frame)];
+    this.windows.forEach((mesh, i) => {
+      mesh.geometry.dispose();
+      mesh.visible = parts[i]!.length > 0;
+      mesh.geometry = mesh.visible ? mergeGeometries(parts[i]!) : new THREE.BufferGeometry();
+    });
   }
 
   /** Power cut: the ceiling lamps go out and night falls outside. */
@@ -635,12 +677,12 @@ export class Level {
   }
 
   setBroken(broken: ReadonlySet<number>): void {
-    this.panes.forEach((pane, id) => (pane.visible = !broken.has(id)));
+    this.glaze(broken);
     for (const door of this.doors) door.wantOpen = broken.has(door.pane);
   }
 
   paneCenter(id: number): THREE.Vector3 | null {
-    return this.panes[id]?.position ?? null;
+    return this.panes.find((p) => p.id === id)?.center ?? null;
   }
 
   update(time: number, availableCoffee: number[], availableBoxes: number[]): void {
