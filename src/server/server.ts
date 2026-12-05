@@ -1,8 +1,9 @@
-import { createReadStream, existsSync, statSync } from 'node:fs';
+import { createReadStream, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { networkInterfaces } from 'node:os';
 import { extname, join, normalize, sep } from 'node:path';
+import { pipeline } from 'node:stream';
 import { WebSocketServer } from 'ws';
 import type { Balance } from '../shared/balance.ts';
 import { TICK } from '../shared/protocol.ts';
@@ -71,7 +72,13 @@ function serveStatic(root: string, request: IncomingMessage, response: ServerRes
     return;
   }
   const file = normalize(join(root, path === '/' ? 'index.html' : path));
-  if (!file.startsWith(root + sep) || !existsSync(file) || !statSync(file).isFile()) {
+  let found = false;
+  try {
+    found = file.startsWith(root + sep) && statSync(file).isFile();
+  } catch {
+    // Missing, or just being replaced by a new build.
+  }
+  if (!found) {
     response.writeHead(404, { 'content-type': 'text/plain' }).end('Not found');
     return;
   }
@@ -81,7 +88,8 @@ function serveStatic(root: string, request: IncomingMessage, response: ServerRes
     'cache-control': extname(file) === '.ogg' ? 'max-age=86400' : 'no-cache',
     'x-content-type-options': 'nosniff',
   });
-  createReadStream(file).pipe(response);
+  // A read error or a visitor leaving halfway closes both ends instead of crashing the server.
+  pipeline(createReadStream(file), response, () => {});
 }
 
 export interface RunningServer {
@@ -147,6 +155,8 @@ export async function startServer(
     },
   });
 
+  wss.on('error', (error) => console.error('Netzwerkfehler:', error));
+
   wss.on('connection', (socket, request) => {
     const peer = peerOf(request);
     request.socket.setNoDelay(true);
@@ -181,7 +191,11 @@ export async function startServer(
     socket.on('close', (code) => {
       clearInterval(refill);
       clearInterval(heartbeat);
-      room.disconnect(socket, memberId, describeClose(code, timedOut));
+      try {
+        room.disconnect(socket, memberId, describeClose(code, timedOut));
+      } catch (error) {
+        console.error('Fehler beim Trennen eines Clients:', error);
+      }
     });
   });
 

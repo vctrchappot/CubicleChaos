@@ -12,6 +12,9 @@ import { MODES } from './game/modes/index.ts';
 import { duration, entry } from './log.ts';
 import type { Log } from './log.ts';
 
+/** A number from the network; anything else becomes NaN, which the game ignores. */
+const finite = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) ? value : NaN);
+
 /** Where a connection comes from. */
 export interface Peer {
   /** The machine that runs the server. */
@@ -68,7 +71,8 @@ const CHAT_HISTORY = 20;
 
 /** No control or direction-changing characters, one line, not too long. The joiner of emoji stays. */
 export function sanitizeChat(raw: unknown): string {
-  const text = String(raw ?? '').replace(/\s+/g, ' ').replace(/(?!\u200d)[\p{Cc}\p{Cf}]/gu, '').trim();
+  // Only real strings: converting an arbitrary object can throw.
+  const text = (typeof raw === 'string' ? raw : '').replace(/\s+/g, ' ').replace(/(?!\u200d)[\p{Cc}\p{Cf}]/gu, '').trim();
   return [...text].slice(0, CHAT_LENGTH).join('');
 }
 
@@ -81,7 +85,7 @@ const int = (value: unknown, min: number, max: number, fallback: number): number
 
 export function sanitizeName(raw: unknown): string {
   // Strip control characters and invisible/bidirectional formatting characters.
-  const name = String(raw ?? '').replace(/[\p{Cc}\p{Cf}]/gu, '').replace(/\s+/g, ' ').trim();
+  const name = (typeof raw === 'string' ? raw : '').replace(/[\p{Cc}\p{Cf}]/gu, '').replace(/\s+/g, ' ').trim();
   return name.slice(0, 18) || 'Mitarbeiter';
 }
 
@@ -148,7 +152,9 @@ export class Room {
         const c = msg.c as Partial<InputCmd> | undefined;
         if (!c || typeof c.seq !== 'number' || typeof c.buttons !== 'number') break;
         this.game?.queueInput(member.id, {
-          seq: c.seq, buttons: c.buttons, yaw: Number(c.yaw), pitch: Number(c.pitch), slot: Number(c.slot), viewTime: Number(c.viewTime),
+          // The view direction is wrapped: a huge angle would turn into "no number" for everybody else.
+          seq: int(c.seq, 0, Number.MAX_SAFE_INTEGER, 0), buttons: c.buttons, yaw: finite(c.yaw) % (Math.PI * 2),
+          pitch: finite(c.pitch), slot: c.slot === 1 ? 1 : 0, viewTime: finite(c.viewTime),
         });
         break;
       }
@@ -386,7 +392,7 @@ export class Room {
       kind: patch.kind === 'party' || patch.kind === 'custom' ? patch.kind : s.kind,
       partyRounds: int(patch.partyRounds, 2, 12, s.partyRounds),
       mode,
-      mapId: patch.mapId && (Object.hasOwn(MAPS, patch.mapId) || patch.mapId === MAP_ROTATE || patch.mapId === MAP_RANDOM) ? patch.mapId : s.mapId,
+      mapId: typeof patch.mapId === 'string' && (Object.hasOwn(MAPS, patch.mapId) || patch.mapId === MAP_ROTATE || patch.mapId === MAP_RANDOM) ? patch.mapId : s.mapId,
       events: patch.events === 'on' || patch.events === 'off' ? patch.events : s.events,
       powerups: patch.powerups === 'on' || patch.powerups === 'off' ? patch.powerups : s.powerups,
       rounds: int(patch.rounds, 1, 10, s.rounds),

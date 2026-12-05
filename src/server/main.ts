@@ -61,6 +61,10 @@ const server = await startServer({
   log: consoleLog,
 });
 
+// Twelve people in the middle of a match matter more than a clean exit: report it and carry on.
+// Only from here on, so that a failed start still ends the program.
+process.on('uncaughtException', (error) => console.error('Unerwarteter Fehler, der Server läuft weiter:', error));
+
 const local = `http://localhost:${server.port}`;
 const lines = [
   '',
